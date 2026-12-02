@@ -140,7 +140,7 @@ export function buildServerConfig(
       command = parsed.value;
       parsedArgs = [];
     } else {
-      const parts = parsed.value.split(" ");
+      const parts = parsed.value.split(/\s+/);
       command = parts[0]!;
       parsedArgs = parts.slice(1);
     }

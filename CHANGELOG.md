@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.6.2] - 2026-12-02
+
+- fix command targets with repeated spaces or tabs, such as `"npx  -y mcp-server-github"`. add-mcp wrote an empty-string argument for each extra space, treated a tab-separated command as a package name, and could infer the wrong server name. Any run of whitespace now separates arguments.
+
 ## [2.6.1] - 2026-10-31
 
 - YAML config errors (Goose, Hermes Agent) name the file, line, column, and YAML error code, and no longer quote the file's contents. YAML warnings are no longer printed. Error excerpts, error messages, and warnings could copy values such as API keys in `~/.hermes/config.yaml` into the terminal.

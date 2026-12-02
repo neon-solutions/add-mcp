@@ -23,7 +23,7 @@ function isCommand(input: string): boolean {
   if (looksLikePath(input)) {
     return true;
   }
-  if (input.includes(" ")) {
+  if (/\s/.test(input)) {
     return true;
   }
   if (
@@ -108,7 +108,7 @@ function inferName(input: string, type: SourceType): string {
       return extractPackageName(withoutExt || base);
     }
 
-    const parts = input.split(" ");
+    const parts = input.split(/\s+/);
 
     let startIndex = 0;
     if (parts[0] === "npx" || parts[0] === "node" || parts[0] === "python") {
