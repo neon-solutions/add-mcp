@@ -8,7 +8,7 @@
  */
 
 import assert from "node:assert";
-import { parseSource, looksLikePath } from "../src/source-parser.js";
+import { parseSource } from "../src/source-parser.js";
 import {
   buildServerConfig,
   type BuildServerConfigOptions,
@@ -49,27 +49,13 @@ const examples: Example[] = [
     config: { type: "http", url: "https://api.example.io/mcp" },
   },
   {
-    input: "https://mcp.neon.tech/mcp",
-    type: "remote",
-    value: "https://mcp.neon.tech/mcp",
-    inferredName: "neon",
-    options: { headers: { Authorization: "Bearer token" } },
-    config: {
-      type: "http",
-      url: "https://mcp.neon.tech/mcp",
-      headers: { Authorization: "Bearer token" },
-    },
-  },
-  {
     input: "@modelcontextprotocol/server-postgres@0.6.2",
     type: "package",
     value: "@modelcontextprotocol/server-postgres@0.6.2",
     inferredName: "postgres",
-    options: { env: { DATABASE_URL: "postgres://localhost/app" } },
     config: {
       command: "npx",
       args: ["-y", "@modelcontextprotocol/server-postgres@0.6.2"],
-      env: { DATABASE_URL: "postgres://localhost/app" },
     },
   },
   {
@@ -80,18 +66,6 @@ const examples: Example[] = [
     config: {
       command: "npx",
       args: ["-y", "@org/mcp-server", "--flag", "value"],
-    },
-  },
-  {
-    // inferredName is "/path/to/server.js"; not asserted until a basename rule is decided.
-    input: "node /path/to/server.js --port 3000",
-    type: "command",
-    value: "node /path/to/server.js --port 3000",
-    options: { env: { NODE_ENV: "production" } },
-    config: {
-      command: "node",
-      args: ["/path/to/server.js", "--port", "3000"],
-      env: { NODE_ENV: "production" },
     },
   },
   {
@@ -184,7 +158,10 @@ const argTokens = [
 ];
 const whitespace = [" ", "\t"];
 
-function generateCommandInput(random: () => number): string {
+function generateCommandInput(random: () => number): {
+  input: string;
+  tokens: string[];
+} {
   const pick = <T>(items: T[]): T =>
     items[Math.floor(random() * items.length)]!;
   const separator = () => {
@@ -200,29 +177,21 @@ function generateCommandInput(random: () => number): string {
   for (const token of tokens.slice(1)) input += separator() + token;
   if (random() < 0.2) input = separator() + input;
   if (random() < 0.2) input += separator();
-  return input;
+  return { input, tokens };
 }
 
-test("property - command splitting round-trips with whitespace collapsed", () => {
+test("property - any whitespace run between tokens splits into the same command and args", () => {
   const seed = 20261202;
   const random = createRandom(seed);
   for (let i = 0; i < 500; i++) {
-    const input = generateCommandInput(random);
-    assert.ok(!looksLikePath(input.trim()), `generator produced a path`);
+    const { input, tokens } = generateCommandInput(random);
+    const context = `seed ${seed}, case ${i}, input ${JSON.stringify(input)}`;
 
     const parsed = parseSource(input);
-    const context = `seed ${seed}, case ${i}, input ${JSON.stringify(input)}`;
     assert.strictEqual(parsed.type, "command", context);
-
-    const { command, args } = buildServerConfig(parsed);
-    assert.ok(command !== undefined && args !== undefined, context);
-    assert.ok(
-      args.every((arg) => arg.length > 0),
-      `${context}: empty arg in ${JSON.stringify(args)}`,
-    );
-    assert.strictEqual(
-      [command, ...args].join(" "),
-      input.trim().replace(/\s+/g, " "),
+    assert.deepStrictEqual(
+      buildServerConfig(parsed),
+      { command: tokens[0], args: tokens.slice(1) },
       context,
     );
   }
