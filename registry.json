@@ -1843,27 +1843,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.accor/mcp",
-      "title": "ALL Accor",
-      "description": "Accor is a hospitality company that operates hotel brands, loyalty services, and related digital guest and partner platforms. Its developer portal offers APIs for hotel content, offers, customer data, authentication, and hotel-system integrations.",
-      "version": "1.0.0",
-      "websiteUrl": "https://mcp.dams.aws.accor.com/v1/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/accor.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "sse",
-          "url": "https://mcp.dams.aws.accor.com/v1/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.olutely/all-my-affirmations-mcp",
       "title": "All My Affirmations",
       "description": "Olutely's widget service, operated by Spheric Admin Ltd, provides interactive widgets and basic app behavior inside ChatGPT. Its terms describe widget requests being handled by the company's own MCP servers without storing conversation content persistently.",
@@ -2088,6 +2067,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.alpy.com/"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.cafeboon.alterego/mcp",
+      "title": "Alterego",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://alterego.cafeboon.com/docs.html",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/alterego.cafeboon.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://alterego.cafeboon.com/mcp"
         }
       ]
     }
@@ -2517,9 +2517,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.apify/mcp",
       "title": "Apify",
-      "description": "Apify is a cloud platform and marketplace for running web scraping, automation, and data extraction tools called Actors. It also provides hosted storage, scheduling, and related tooling for building and operating those workflows.",
+      "description": "Exposes mcp, http for this service.",
       "version": "1.0.0",
-      "websiteUrl": "https://docs.apify.com/platform/integrations/mcp",
+      "websiteUrl": "https://integrations.sh/apify.com/apify-mcp-server/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/apify.com"
@@ -2528,15 +2528,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.apify.com/",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Apify API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.apify.com/"
         }
       ]
     }
@@ -2978,27 +2970,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.atlassian.com/v1/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.jira/mcp",
-      "title": "Atlassian Rovo",
-      "description": "Jira is Atlassian’s issue tracking and work management product. It is offered as part of Atlassian Cloud and connects with other Atlassian products such as Confluence, Jira Service Management, Bitbucket, and Rovo.",
-      "version": "1.0.0",
-      "websiteUrl": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/jira.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://mcp.atlassian.com/v1/mcp/authv2"
         }
       ]
     }
@@ -3698,27 +3669,6 @@
         {
           "type": "streamable-http",
           "url": "https://app.base44.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "ai.flaerobotics/mcp",
-      "title": "BE-A",
-      "description": "FLAE Robotics is a Czech AI and robotics company focused on hospitality. Its BE-A product provides AI-based hotel front-office and guest communication capabilities, including hotel search and availability data.",
-      "version": "1.0.0",
-      "websiteUrl": "https://beamcpserverprod.flaerobotics.ai/docs",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/flaerobotics.ai"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://beamcpserverprod.flaerobotics.ai/mcp"
         }
       ]
     }
@@ -5006,7 +4956,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.buffer/mcp",
       "title": "Buffer",
-      "description": "Buffer is a social media publishing platform for scheduling posts, managing channels, storing ideas, and viewing post performance across multiple networks. Its API and related tools let developers and AI assistants automate posting and account workflows.",
+      "description": "Buffer is a social media publishing and scheduling platform for managing channels, posts, ideas, and analytics across multiple networks. Its public developer offering centers on a GraphQL API, plus an MCP server and CLI for agent and automation use.",
       "version": "1.0.0",
       "websiteUrl": "https://developers.buffer.com/guides/integrations/mcp.html",
       "icons": [
@@ -5027,9 +4977,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.bufferapp/mcp",
       "title": "Buffer",
-      "description": "Buffer is a social media publishing platform that lets people and teams schedule posts, manage content ideas, and coordinate publishing across connected social channels. Its API and related tools operate on a user's Buffer account and organizations.",
+      "description": "Buffer is a social media publishing and scheduling platform for managing channels, posts, ideas, and related analytics. It lets users and app developers automate publishing workflows and connect Buffer to external tools and AI assistants.",
       "version": "1.0.0",
-      "websiteUrl": "https://developers.buffer.com/guides/integrations/mcp.md",
+      "websiteUrl": "https://developers.buffer.com/guides/integrations/mcp.html",
       "icons": [
         {
           "src": "https://integrations.sh/logo/bufferapp.com"
@@ -5426,9 +5376,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.canva/mcp",
       "title": "Canva",
-      "description": "Canva is a visual design platform for creating, editing, managing, and exporting designs and brand assets. It also provides organization-level administration, SCIM provisioning, and AI-assistant access to Canva capabilities through its MCP server.",
+      "description": "Canva MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://www.canva.dev/docs/apps/mcp/",
+      "websiteUrl": "https://www.canva.dev/docs/connect/canva-mcp-server-setup/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/canva.com"
@@ -6519,6 +6469,48 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "pro.cliptalk/cliptalk-mcp-server",
+      "title": "Cliptalk",
+      "description": "Cliptalk is an AI video creation service that turns prompts, scripts, links, and media into finished videos with visuals, voiceover, captions, music, and talking presenters. It also offers a set of free creator tools and templates for short-form, marketing, and story video workflows.",
+      "version": "1.0.0",
+      "websiteUrl": "https://www.cliptalk.pro/mcp.md",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/cliptalk.pro"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://www.cliptalk.pro/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "pro.cliptalk/mcp-server",
+      "title": "Cliptalk",
+      "description": "Cliptalk is an AI video creation service that turns prompts, scripts, links, and media into finished videos with visuals, voiceover, captions, music, and talking presenters. It also offers a set of free creator tools and templates for short-form, marketing, and story video workflows.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/cliptalk.pro/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/cliptalk.pro"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://cliptalk.pro/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "io.closai/mcp",
       "title": "Closai",
       "description": "Closai is a consumer app for organizing a user's purchase history and personal inventory across categories like fashion, beauty, home, and electronics. It lets users connect that inventory to AI assistants such as Claude for read-only search and recommendations.",
@@ -7407,7 +7399,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.context7/context7",
       "title": "Context7",
-      "description": "Context7 provides up-to-date, version-specific documentation and code examples for software libraries, designed for use by AI coding agents and developers. It indexes sources such as code repositories, websites, llms.txt files, OpenAPI specs, and Confluence, then serves search and documentation snippets on demand.",
+      "description": "Exposes mcp, http, cli for this service.",
       "version": "1.0.0",
       "websiteUrl": "https://context7.com/docs/resources/all-clients",
       "icons": [
@@ -7418,7 +7410,15 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.context7.com/mcp"
+          "url": "https://mcp.context7.com/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "description": "Context7 API key. Use Bearer <token>.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          ]
         }
       ]
     }
@@ -7428,7 +7428,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.context7/mcp-server",
       "title": "Context7",
-      "description": "Context7 provides up-to-date, version-specific documentation and code examples for software libraries, designed for use by AI coding agents and developers. It indexes sources such as code repositories, websites, llms.txt files, OpenAPI specs, and Confluence, then serves search and documentation snippets on demand.",
+      "description": "Exposes mcp, http, cli for this service.",
       "version": "1.0.0",
       "websiteUrl": "https://integrations.sh/context7.com/mcp-server/",
       "icons": [
@@ -7449,7 +7449,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.context7/context7-admin-mcp-server",
       "title": "Context7 Admin",
-      "description": "Context7 provides up-to-date, version-specific documentation and code examples for software libraries, designed for use by AI coding agents and developers. It indexes sources such as code repositories, websites, llms.txt files, OpenAPI specs, and Confluence, then serves search and documentation snippets on demand.",
+      "description": "Exposes mcp, http, cli for this service.",
       "version": "1.0.0",
       "websiteUrl": "https://github.com/upstash/context7/tree/master/packages/admin-mcp",
       "icons": [
@@ -7490,6 +7490,27 @@
         {
           "type": "streamable-http",
           "url": "https://copy.top/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "dev.corsair/mcp",
+      "title": "Corsair",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.corsair.dev/cloud/mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/corsair.dev"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.corsair.dev/mcp"
         }
       ]
     }
@@ -8299,27 +8320,6 @@
         {
           "type": "sse",
           "url": "https://pass.argorand.io/sse"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.loudcrowd/mcp",
-      "title": "DealPilot",
-      "description": "DealPilot MCP server discovered by integrations.sh.",
-      "version": "1.0.0",
-      "websiteUrl": "https://dealpilot.loudcrowd.com/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/loudcrowd.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://api.deals-gpt.loudcrowd.com/mcp"
         }
       ]
     }
@@ -10191,6 +10191,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.fairvalid.mcp/mcp",
+      "title": "FairValid",
+      "description": "FairValid verifies email addresses and offers FairMatch lead search for sales and marketing workflows. It provides hosted tools for AI agents as well as a separate customer API on the main fairvalid.com domain.",
+      "version": "1.0.0",
+      "websiteUrl": "https://fairvalid.com/help/mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/mcp.fairvalid.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.fairvalid.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.fakerforge/mcp",
       "title": "Faker Forge",
       "description": "Faker Forge is a synthetic data and API mocking platform for developers. It helps users generate realistic mock data from schemas, manage mock APIs with scenarios, and expose those workflows to AI agents through MCP.",
@@ -11203,6 +11224,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.fullstackgtm/mcp",
+      "title": "Full Stack GTM hosted",
+      "description": "Full Stack GTM provides software and services for auditing, cleaning, and governing CRM and go-to-market data. Its open-source toolkit lets agents and operators inspect CRM data and stage approval-gated change plans before writing back to connected systems.",
+      "version": "1.0.0",
+      "websiteUrl": "https://fullstackgtm.com/product/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/fullstackgtm.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://fullstackgtm.com"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.fullstory/mcp",
       "title": "Fullstory",
       "description": "Fullstory is a behavioral data platform for capturing and analyzing web and mobile user interactions, including session replay and product analytics. It also offers AI-assisted access to that behavioral data through its beta MCP server.",
@@ -11521,9 +11563,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.genspark/mcp",
       "title": "Genspark AI Slides",
-      "description": "Genspark is an AI workspace with products for slides, documents, spreadsheets, coding, design, and other agent-driven tasks. Its help center describes a multi-product AI platform with integrations through an MCP store and connected tools.",
+      "description": "Genspark AI Slides MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://www.genspark.ai/mcp/ai_slide",
+      "websiteUrl": "https://www.genspark.ai",
       "icons": [
         {
           "src": "https://integrations.sh/logo/genspark.ai"
@@ -12124,27 +12166,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.goupword/mcp-server-2",
-      "title": "Goupword",
-      "description": "upword is an AI-powered content and publishing platform for agencies and local service businesses that aims to improve visibility in AI answer engines and search. It generates citation-oriented content and offers a WordPress publishing integration for customer sites.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/goupword.com/mcp-server-2/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/goupword.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://goupword.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.govtribe/mcp",
       "title": "GovTribe",
       "description": "GovTribe is a government contracting and grants intelligence platform that provides data on opportunities, awards, vendors, agencies, files, and related market activity. It also offers AI-oriented access to that data and workspace actions through its MCP server.",
@@ -12540,6 +12561,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.habitify.me/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.hackmd/mcp",
+      "title": "HackMD",
+      "description": "HackMD is a collaborative Markdown workspace and knowledge base for individuals and teams. It lets users create, organize, publish, and manage notes, folders, teams, comments, versions, and related workflow automation such as webhooks.",
+      "version": "1.0.0",
+      "websiteUrl": "https://hackmd.io/@docs/mcp-server-setup",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/hackmd.io"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.hackmd.io/"
         }
       ]
     }
@@ -14923,27 +14965,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "app.justfix/mcp",
-      "title": "JustFix",
-      "description": "JustFix is a UK home-repair booking service that connects homeowners, tenants, and landlords with vetted tradespeople for jobs such as plumbing, electrical, glazing, and other maintenance work. Its site also offers an AI-based job cost estimator before booking.",
-      "version": "1.0.0",
-      "websiteUrl": "https://justfix.app/ai-estimator-tool",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/justfix.app"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://estimator-mcp.justfix.app/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.kactus/mcp",
       "title": "Kactus",
       "description": "Kactus is a platform for booking business event venues, restaurants, and team activities. Its public website focuses on searching and organizing seminars, meetings, and corporate events.",
@@ -16721,6 +16742,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.trylode/mcp",
+      "title": "Lode",
+      "description": "Lode publishes verified, source-linked facts about apps and tools that integrate with platforms such as HubSpot, n8n, Netlify, QuickBooks Online, Shopify, Stripe, Supabase, Vercel, and Xero. It tracks capabilities, pricing, requirements, limitations, and recent changes for those integrations.",
+      "version": "1.0.0",
+      "websiteUrl": "https://trylode.io/agents/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/trylode.io"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://trylode.io/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "br.com.loft/mcp",
       "title": "Loft",
       "description": "Loft is a Brazilian real-estate platform. Its public developer docs describe integrations for Loft's rental guarantee workflows, including proposal management and lead ingestion.",
@@ -17927,6 +17969,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "ru.razgon.app.mcp/mcp",
+      "title": "Mcp",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/mcp.app.razgon.ru/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/mcp.app.razgon.ru"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.app.razgon.ru/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "io.mcptotal/mcp",
       "title": "MCPTotal",
       "description": "MCPTotal is part of Autonomous Security's platform for securing and governing AI agents, MCP servers, and related enterprise AI activity. Its site describes controls for discovery, enforcement, and secure hosted MCP operations.",
@@ -18291,11 +18354,11 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.shopware.meteor/mcp-server",
+      "name": "com.shopware.meteor/mcp",
       "title": "Meteor",
-      "description": "Shopware Meteor is Shopware's design system and documentation site for its component library, design tokens, icon kit, and UI guidelines. It also publishes machine-readable documentation for AI tools via an MCP server and llms.txt files.",
+      "description": "Meteor is Shopware’s design system and documentation site for UI components, design tokens, icons, and usage guidelines. It also provides AI-friendly access to that documentation through an MCP server and machine-readable text files.",
       "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/meteor.shopware.com/mcp-server/",
+      "websiteUrl": "https://meteor.shopware.com/raw/documentation/getting-started/agents.md",
       "icons": [
         {
           "src": "https://integrations.sh/logo/meteor.shopware.com"
@@ -18304,7 +18367,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://meteor.shopware.com/.well-known/mcp/server-card.json"
+          "url": "https://meteor.shopware.com/mcp"
         }
       ]
     }
@@ -19298,27 +19361,6 @@
         {
           "type": "sse",
           "url": "https://mcp.mycolive.com/sse"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "ai.mydeetz/mcp",
-      "title": "MyDeetz",
-      "description": "MyDeetz is a lead-generation service that lets businesses receive customer contact details from AI assistant conversations such as ChatGPT, without requiring a website contact form. It offers public business listing pages and delivers captured leads by email, with webhook delivery mentioned as a paid-plan feature.",
-      "version": "1.0.0",
-      "websiteUrl": "https://mydeetz.ai/llms.txt",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/mydeetz.ai"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://app.mydeetz.ai/api/mcp"
         }
       ]
     }
@@ -20980,6 +21022,27 @@
         {
           "type": "streamable-http",
           "url": "https://api.optionscalc.app/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "one.ordi/mcp",
+      "title": "Ordi",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://ordi.one/features#mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/ordi.one"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://ordi.one/mcp"
         }
       ]
     }
@@ -22831,27 +22894,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.olutely/pricey-mcp",
-      "title": "Pricey",
-      "description": "Olutely's widget service, operated by Spheric Admin Ltd, provides interactive widgets and basic app behavior inside ChatGPT. Its terms describe widget requests being handled by the company's own MCP servers without storing conversation content persistently.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/olutely.com/pricey-mcp/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/olutely.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://price-alerts.widgets.widget.olutely.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "dev.primitive/mcp-server",
       "title": "Primitive",
       "description": "Primitive provides programmatic email infrastructure for developers and AI agents, including sending outbound mail, receiving inbound mail, managed inboxes and domains, and hosted functions triggered by email. It also offers durable agent state storage and agent-facing integration surfaces such as REST, MCP, and CLI tools.",
@@ -23119,27 +23161,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.process.st"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.producthunt/mcp",
-      "title": "Product Hunt",
-      "description": "Product Hunt is a community platform for discovering, launching, and discussing new technology products. It organizes launches, rankings, product pages, reviews, and community interactions such as votes and comments.",
-      "version": "1.0.0",
-      "websiteUrl": "https://www.producthunt.com/products/product-hunt-mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/producthunt.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.producthunt.com/mcp/xAOyN0Bd"
         }
       ]
     }
@@ -23758,6 +23779,44 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.quo.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "trade.quote/mcp",
+      "title": "Quote.Trade hosted",
+      "description": "Quote.Trade is a crypto dark-pool DEX that offers private fill-or-kill execution, streaming liquidity, and stablecoin-settled long and short market exposure. It combines off-chain private execution with publicly verifiable funding, balances, positions, and withdrawals on blockchain infrastructure.",
+      "version": "1.0.0",
+      "websiteUrl": "https://quote.trade/for-agents/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/quote.trade"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://quote.trade/mcp",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "isRequired": true,
+              "isSecret": false
+            },
+            {
+              "name": "Accept",
+              "isRequired": true,
+              "isSecret": false
+            },
+            {
+              "name": "MCP-Protocol-Version",
+              "isRequired": true,
+              "isSecret": false
+            }
+          ]
         }
       ]
     }
@@ -25229,7 +25288,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.rootly/rootly-mcp-server",
+      "name": "com.rootly/mcp",
       "title": "Rootly",
       "description": "Rootly is an incident management platform for engineering teams that combines on-call, incident response, retrospectives, and status pages. It also offers AI-assisted workflows for managing incidents and related operational tasks.",
       "version": "1.0.0",
@@ -25243,48 +25302,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.rootly.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.rootly/rootly-mcp-server-sse",
-      "title": "Rootly   (SSE)",
-      "description": "Rootly is an incident management platform for engineering teams that combines on-call, incident response, retrospectives, and status pages. It also offers AI-assisted workflows for managing incidents and related operational tasks.",
-      "version": "1.0.0",
-      "websiteUrl": "https://docs.rootly.com/integrations/mcp-server",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/rootly.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "sse",
-          "url": "https://mcp.rootly.com/sse"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.runready/mcp",
-      "title": "RunReady",
-      "description": "RunReady appears to provide AI-powered running-event tools such as course maps, pacing plans, route insights, and historic course weather. On the given domain, the publicly exposed integration surface is an MCP server.",
-      "version": "1.0.0",
-      "websiteUrl": "https://runready.dev/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/runready.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://runready.dev/mcp"
         }
       ]
     }
@@ -26426,27 +26443,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.shopware.meteor/shopware-meteor-mcp-server",
-      "title": "Shopware Meteor",
-      "description": "Shopware Meteor is Shopware's design system and documentation site for its component library, design tokens, icon kit, and UI guidelines. It also publishes machine-readable documentation for AI tools via an MCP server and llms.txt files.",
-      "version": "1.0.0",
-      "websiteUrl": "https://meteor.shopware.com/documentation/getting-started/agents",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/meteor.shopware.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://meteor.shopware.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.shortcut/mcp",
       "title": "Shortcut",
       "description": "Shortcut is a project management and issue tracking platform for software teams, with features for stories, epics, iterations, docs, roadmaps, and objectives. It lets teams organize and automate development work across a shared workspace.",
@@ -26792,6 +26788,35 @@
         {
           "type": "streamable-http",
           "url": "https://ai.simsurf.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.siteglide/mcp",
+      "title": "Siteglide Cloud",
+      "description": "Exposes http, mcp, cli for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.siteglide.com/articles/9557608-cloud-mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/siteglide.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.siteglide.com/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "description": "Siteglide MCP token. Use Bearer <token>.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          ]
         }
       ]
     }
@@ -27488,6 +27513,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.spacefast/mcp",
+      "title": "Spacefast",
+      "description": "Spacefast is a publishing and hosting platform for AI-generated artifacts, websites, and apps. It lets users publish files or projects to permanent URLs with immutable versions, sharing controls, custom domains, and rollback.",
+      "version": "1.0.0",
+      "websiteUrl": "https://spacefast.com/docs/agents/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/spacefast.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.spacefast.com"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.spaceship/spaceship-mcp-server",
       "title": "Spaceship",
       "description": "Spaceship is a web services platform focused on domain registration and management, DNS, hosting, email, and domain marketplace features. Its public developer documentation currently centers on an API for managing domains, contacts, DNS records, transfers, and SellerHub listings.",
@@ -28145,9 +28191,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.stripe/mcp",
       "title": "Stripe",
-      "description": "Stripe provides financial infrastructure for businesses, including online and in-person payments, billing, payouts, and related money-management products. Its platform supports businesses building payment, subscription, marketplace, treasury, and other financial workflows.",
+      "description": "Stripe MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://docs.stripe.com/mcp",
+      "websiteUrl": "https://integrations.sh/stripe.com/stripe/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/stripe.com"
@@ -28156,21 +28202,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.stripe.com",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Stripe API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "Stripe-Account",
-              "description": "Stripe API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.stripe.com"
         }
       ]
     }
@@ -28461,9 +28493,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.supabase/mcp",
       "title": "Supabase",
-      "description": "Supabase is a hosted Postgres-based backend platform that provides database, auth, storage, realtime, edge functions, and project-management tooling. It lets developers build apps on project-specific APIs and manage Supabase organizations and projects programmatically.",
+      "description": "Exposes mcp, http for this service.",
       "version": "1.0.0",
-      "websiteUrl": "https://supabase.com/docs/guides/ai-tools/mcp",
+      "websiteUrl": "https://integrations.sh/supabase.com/supabase/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/supabase.com"
@@ -31189,27 +31221,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.goupword/upword-mcp-server",
-      "title": "upword",
-      "description": "upword is an AI-powered content and publishing platform for agencies and local service businesses that aims to improve visibility in AI answer engines and search. It generates citation-oriented content and offers a WordPress publishing integration for customer sites.",
-      "version": "1.0.0",
-      "websiteUrl": "https://www.goupword.com/.well-known/oauth-protected-resource",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/goupword.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.goupword.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.upwork.mcp/mcp",
       "title": "Upwork",
       "description": "Upwork is an online marketplace for hiring freelancers and managing client-freelancer work. Its MCP offering connects compatible AI agents to a user's Upwork account so they can perform Upwork actions from those tools.",
@@ -32012,6 +32023,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.wander/mcp",
+      "title": "Wander",
+      "description": "Wander is a hospitality company that offers luxury smart vacation-home bookings and software for property operators under the WanderOS brand. Its public website includes booking information, help content, and AI-friendly markdown property data.",
+      "version": "1.0.0",
+      "websiteUrl": "https://wander.com/llms.txt",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/wander.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "sse",
+          "url": "https://wander.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.wanderu/mcp",
       "title": "Wanderu",
       "description": "Wanderu is a travel booking platform for comparing and purchasing bus and train trips from multiple carriers. Its website lets travelers search routes, compare schedules and prices, and book ground transportation.",
@@ -32413,9 +32445,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.windsor/mcp",
       "title": "Windsor",
-      "description": "Windsor.ai is a marketing and business data integration platform that connects hundreds of advertising, analytics, CRM, e-commerce, and warehouse sources to BI tools, databases, spreadsheets, and AI assistants. It standardizes and syncs that data so users can query, analyze, and in some cases take write actions from connected tools.",
+      "description": "Windsor.ai is a no-code data integration platform for connecting marketing, advertising, analytics, e-commerce, CRM, and database sources to reporting destinations and AI tools. It lets users query connected business data and, for some connectors, perform write actions such as campaign management.",
       "version": "1.0.0",
-      "websiteUrl": "https://mcp.windsor.ai/",
+      "websiteUrl": "https://mcp.windsor.ai/docs",
       "icons": [
         {
           "src": "https://integrations.sh/logo/windsor.ai"
@@ -32423,7 +32455,7 @@
       ],
       "remotes": [
         {
-          "type": "streamable-http",
+          "type": "sse",
           "url": "https://mcp.windsor.ai/"
         }
       ]
@@ -32847,6 +32879,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "tr.com.boyner/mcp",
+      "title": "Yapay Zeka'nın Boyner'i",
+      "description": "Boyner is a Turkish multi-brand retail and e-commerce company selling fashion, cosmetics, sports, accessories, home, and electronics through stores and boyner.com.tr. Its website also advertises an AI-powered gift assistant and same-day delivery options in some areas.",
+      "version": "1.0.0",
+      "websiteUrl": "https://boyner.com.tr/llms.txt",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/boyner.com.tr"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp-backend.boyner.com.tr/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.virtuoso/mcp",
       "title": "Yardi Virtuoso",
       "description": "Yardi Virtuoso is an AI platform from Yardi for real estate workflows and enterprise data access. The virtuoso.ai domain appears to host the product’s remote MCP connector endpoint.",
@@ -33045,6 +33098,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.zapier.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.zaraftis/mcp",
+      "title": "Zaraftis",
+      "description": "Zaraftis is an AI visibility and generative engine optimization platform that measures how brands appear in AI-generated search answers and which sources those systems cite. It helps teams run visibility checks, scans, audits, and related reporting across AI answer engines.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.zaraftis.com/agent-quickstart",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/zaraftis.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.zaraftis.com/mcp"
         }
       ]
     }
@@ -33549,6 +33623,27 @@
         {
           "type": "streamable-http",
           "url": "https://enechange.jp/api/apps_in_chatgpt/v1/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.lianxiaozhi/mcp",
+      "title": "链小知",
+      "description": "链小知 is a Chinese-language blockchain news aggregation and briefing site. It curates crypto news, hot topics, daily digests, knowledge pages, and tool guides with links back to original sources.",
+      "version": "1.0.0",
+      "websiteUrl": "https://lianxiaozhi.com/agent",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/lianxiaozhi.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://lianxiaozhi.com/api/mcp"
         }
       ]
     }
