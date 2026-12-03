@@ -58,6 +58,10 @@ export interface WriteJsonConfigOptions {
   foldBareServerMap?: boolean;
 }
 
+function isConfigMap(value: unknown): value is ConfigFile {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
 /** Preserves comments and formatting when possible */
 export function writeJsonConfig(
   filePath: string,
@@ -90,19 +94,44 @@ export function writeJsonConfig(
     existingConfig = { mcpServers: { ...existingConfig } };
   }
 
+  const existingServers = getNestedValue(existingConfig, configKey);
   dropReplacedServers(existingConfig, config, configKey);
   const mergedConfig = deepMerge(existingConfig, config);
 
   if (originalContent) {
     try {
-      const configKeyPath = replaceDocument ? [] : jsoncPath(configKey);
-      const newValue = replaceDocument
-        ? mergedConfig
-        : getNestedValue(mergedConfig, configKey);
-      const edits = jsonc.modify(originalContent, configKeyPath, newValue, {
-        formattingOptions: detectIndent(originalContent),
-      });
-      const updatedContent = jsonc.applyEdits(originalContent, edits);
+      const formattingOptions = detectIndent(originalContent);
+      const edit = (content: string, path: string[], value: unknown) =>
+        jsonc.applyEdits(
+          content,
+          jsonc.modify(content, path, value, { formattingOptions }),
+        );
+      let updatedContent: string;
+      if (replaceDocument) {
+        updatedContent = edit(originalContent, [], mergedConfig);
+      } else if (
+        existingServers === undefined ||
+        isConfigMap(existingServers)
+      ) {
+        // Set each server at its own path, so the rest of the server map,
+        // comments included, keeps its text.
+        updatedContent = originalContent;
+        const incoming = getNestedValue(config, configKey);
+        for (const [name, entry] of Object.entries(incoming ?? {})) {
+          updatedContent = edit(
+            updatedContent,
+            [...jsoncPath(configKey), name],
+            entry,
+          );
+        }
+      } else {
+        // A server map that is not an object holds nothing to keep.
+        updatedContent = edit(
+          originalContent,
+          jsoncPath(configKey),
+          getNestedValue(mergedConfig, configKey),
+        );
+      }
       writeFileSync(filePath, updatedContent);
       return;
     } catch {

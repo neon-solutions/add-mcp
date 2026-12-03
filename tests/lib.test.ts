@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as jsonc from "jsonc-parser";
 
 import {
   detectProjectAgents,
@@ -73,6 +74,10 @@ function cleanup() {
 
 function readJson(filePath: string): Record<string, unknown> {
   return JSON.parse(readFileSync(filePath, "utf-8"));
+}
+
+function readJsonc(filePath: string): Record<string, unknown> {
+  return jsonc.parse(readFileSync(filePath, "utf-8"));
 }
 
 await test("detectProjectAgents finds cursor when .cursor exists", () => {
@@ -693,6 +698,123 @@ await test("claude-code install lifts a Copilot bare .mcp.json into mcpServers",
   assert.ok(claude);
   assert.strictEqual(keep.url, "https://keep.example.com/mcp");
   assert.strictEqual(claude.url, "https://claude.example.com/mcp");
+});
+
+const commentedCursorConfig = `{
+  // editor settings
+  "theme": "dark",
+  "mcpServers": {
+    // team servers
+    "keep": {
+      // owned by the platform team
+      "url": "https://keep.example.com/mcp"
+    },
+    /* staging only */
+    "other": { "command": "node", "args": ["server.js"] }
+  } // end of servers
+}
+`;
+
+function writeCursorConfig(dir: string, content: string): string {
+  mkdirSync(join(dir, ".cursor"), { recursive: true });
+  const path = join(dir, ".cursor", "mcp.json");
+  writeFileSync(path, content);
+  return path;
+}
+
+await test("cursor upsert keeps comments inside mcpServers", () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(dir, commentedCursorConfig);
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const content = readFileSync(path, "utf-8");
+  for (const comment of [
+    "// editor settings",
+    "// team servers",
+    "// owned by the platform team",
+    "/* staging only */",
+    "// end of servers",
+  ]) {
+    assert.ok(content.includes(comment), `lost ${comment}:\n${content}`);
+  }
+  const servers = readJsonc(path).mcpServers as Record<string, unknown>;
+  assert.deepStrictEqual(Object.keys(servers), ["keep", "other", "neon"]);
+});
+
+await test("cursor reinstall replaces only that entry and keeps the other comments", () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(dir, commentedCursorConfig);
+
+  const installed = upsertServer(
+    "cursor",
+    "other",
+    remote("https://other.example.com/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const content = readFileSync(path, "utf-8");
+  assert.ok(content.includes("// owned by the platform team"), content);
+  assert.ok(content.includes("// end of servers"), content);
+  const servers = readJsonc(path).mcpServers as Record<string, unknown>;
+  assert.deepStrictEqual(servers.other, {
+    url: "https://other.example.com/mcp",
+  });
+  assert.deepStrictEqual(servers.keep, {
+    url: "https://keep.example.com/mcp",
+  });
+});
+
+await test("cursor upsert into a JSONC file with trailing commas keeps it readable", () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(
+    dir,
+    '{\n  "mcpServers": {\n    "keep": { "url": "https://keep.example.com/mcp" },\n  },\n}\n',
+  );
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const errors: jsonc.ParseError[] = [];
+  const parsed = jsonc.parse(readFileSync(path, "utf-8"), errors, {
+    allowTrailingComma: true,
+  }) as { mcpServers: Record<string, unknown> };
+  assert.deepStrictEqual(errors, []);
+  assert.deepStrictEqual(Object.keys(parsed.mcpServers), ["keep", "neon"]);
+});
+
+await test("cursor upsert replaces an mcpServers value that is not an object", () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(
+    dir,
+    '{\n  // keep me\n  "mcpServers": null\n}\n',
+  );
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const content = readFileSync(path, "utf-8");
+  assert.ok(content.includes("// keep me"), content);
+  assert.deepStrictEqual(readJsonc(path).mcpServers, {
+    neon: { url: "https://mcp.neon.tech/mcp" },
+  });
 });
 
 await test("cursor install leaves top-level settings that look like servers at the root", () => {
