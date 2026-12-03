@@ -2,6 +2,7 @@ import type { ConfigFile, ConfigFormat } from "../types.js";
 import {
   readJsonConfig,
   writeJsonConfig,
+  type WriteJsonConfigOptions,
   removeJsonConfigKey,
   setNestedValue,
 } from "./json.js";
@@ -70,10 +71,11 @@ export function writeConfig(
   config: ConfigFile,
   format: ConfigFormat,
   configKey: string,
+  options: WriteJsonConfigOptions = {},
 ): void {
   switch (format) {
     case "json":
-      writeJsonConfig(filePath, config, configKey);
+      writeJsonConfig(filePath, config, configKey, options);
       break;
     case "yaml":
       writeYamlConfig(filePath, config, configKey, "1.2");
