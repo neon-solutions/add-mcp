@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- JSON and JSONC configs (Cursor, VS Code, Claude Code, and the other JSON agents) keep the comments inside their server map when a server is added or replaced. add-mcp rewrote the whole `mcpServers` object, so comments above or inside other servers' entries were dropped; it now writes only the entry it installs.
 - fix installs into JSON configs whose top-level settings all look like MCP servers (each an object with a string `type`, `url`, or `command`, such as `{"theme": {"type": "dark"}}`). add-mcp moved those settings into `mcpServers`, so Cursor and other JSON agents treated them as servers, and VS Code got them in an `mcpServers` key it does not read. Only the files GitHub Copilot CLI reads (`~/.copilot/mcp-config.json`, and a project `.mcp.json` or `.github/mcp.json`) still lift a bare root server map into `mcpServers`.
 
 ## [2.6.2] - 2026-12-02
