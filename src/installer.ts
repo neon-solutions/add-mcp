@@ -26,6 +26,8 @@ import {
   applyFieldSupport,
   invalidBearerTokenEnvMessage,
   isBearerTokenEnvName,
+  isPrototypeMemberName,
+  prototypeServerNameMessage,
   type OptionalField,
 } from "./schema.js";
 
@@ -421,6 +423,13 @@ export function installServerForAgent(
 
   try {
     configPath = getConfigPath(agent, options);
+    if (isPrototypeMemberName(serverName)) {
+      return {
+        success: false,
+        path: configPath,
+        error: prototypeServerNameMessage(serverName),
+      };
+    }
     if (typeof serverConfig.bearerTokenEnv === "string") {
       const name = serverConfig.bearerTokenEnv.trim();
       if (!isBearerTokenEnvName(name)) {

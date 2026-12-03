@@ -30,12 +30,12 @@ function upsertServer(
 ): InstallResult;
 ```
 
-| Parameter      | Type              | Description                                                                            |
-| -------------- | ----------------- | -------------------------------------------------------------------------------------- |
-| `agentType`    | `AgentInput`      | Agent identifier, e.g. `"cursor"`, `"claude-code"`. Validated at runtime.              |
-| `serverName`   | `string`          | Key the server is stored under in the agent config.                                    |
-| `serverConfig` | `McpServerConfig` | Canonical server definition (see below).                                               |
-| `options`      | `InstallOptions`  | `{ local?: boolean; cwd?: string }` — project-level install and its working directory. |
+| Parameter      | Type              | Description                                                                                                                                 |
+| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentType`    | `AgentInput`      | Agent identifier, e.g. `"cursor"`, `"claude-code"`. Validated at runtime.                                                                   |
+| `serverName`   | `string`          | Key the server is stored under in the agent config. `Object.prototype` names such as `constructor` and `__proto__` return `success: false`. |
+| `serverConfig` | `McpServerConfig` | Canonical server definition (see below).                                                                                                    |
+| `options`      | `InstallOptions`  | `{ local?: boolean; cwd?: string }` — project-level install and its working directory.                                                      |
 
 Returns [`InstallResult`](#installresult). Never throws — errors are reported via `result.error`.
 

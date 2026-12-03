@@ -75,6 +75,19 @@ export function resolvedBearerTokenEnv(
   return isBearerTokenEnvName(name) ? name : undefined;
 }
 
+/**
+ * Every JavaScript object inherits Object.prototype's members, so a server
+ * stored under one of their names is read back as the inherited value, and the
+ * config writers lose or corrupt its entry.
+ */
+export function isPrototypeMemberName(name: string): boolean {
+  return Object.prototype.hasOwnProperty.call(Object.prototype, name);
+}
+
+export function prototypeServerNameMessage(name: string): string {
+  return `"${name}" cannot be used as a server name: every JavaScript object has a built-in property with that name (Object.prototype), so add-mcp cannot store and read back a server under it.`;
+}
+
 export function invalidBearerTokenEnvMessage(value: string): string {
   const name = value.trim();
   if (name.length === 0) {

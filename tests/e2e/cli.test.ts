@@ -221,6 +221,35 @@ test("E2E CLI: absolute path with spaces accepts repeated --args", () => {
   assert.deepStrictEqual(server.args, ["--port", "3000"]);
 });
 
+test("E2E CLI: refuses a server name that shadows Object.prototype", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  mkdirSync(join(projectDir, ".cursor"), { recursive: true });
+
+  const result = runCli(
+    [
+      "https://mcp.example.com/mcp",
+      "-a",
+      "cursor",
+      "-y",
+      "--name",
+      "constructor",
+    ],
+    projectDir,
+    homeDir,
+  );
+
+  assert.strictEqual(result.status, 1);
+  assert.match(
+    result.stdout + result.stderr,
+    /"constructor" cannot be used as a server name/,
+  );
+  assert.strictEqual(
+    existsSync(join(projectDir, ".cursor", "mcp.json")),
+    false,
+  );
+});
+
 test("E2E CLI: --gitignore adds local config path", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();

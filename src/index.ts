@@ -62,6 +62,8 @@ import {
 import {
   describeOptionalField,
   isBearerTokenEnvName,
+  isPrototypeMemberName,
+  prototypeServerNameMessage,
   type OptionalField,
 } from "./schema.js";
 
@@ -1650,6 +1652,12 @@ async function main(target: string | undefined, options: Options) {
   // Determine server name
   const serverName = options.name || parsed.inferredName;
   p.log.info(`Server name: ${chalk.cyan(serverName)}`);
+  if (isPrototypeMemberName(serverName)) {
+    p.log.error(
+      `${prototypeServerNameMessage(serverName)} Pass a different name with --name.`,
+    );
+    process.exit(1);
+  }
 
   // Handle transport option (--transport or --type)
   const transportValue = options.transport || options.type;
