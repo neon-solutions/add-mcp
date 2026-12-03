@@ -795,6 +795,28 @@ await test("cursor upsert into a JSONC file with trailing commas keeps it readab
   assert.deepStrictEqual(Object.keys(parsed.mcpServers), ["keep", "neon"]);
 });
 
+await test("cursor reinstall of a name the file repeats leaves one live entry", () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(
+    dir,
+    '{\n  "mcpServers": {\n    "neon": { "url": "https://old-1.example.com" },\n    "neon": { "url": "https://old-2.example.com" }\n  }\n}\n',
+  );
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const content = readFileSync(path, "utf-8");
+  assert.ok(!content.includes("old-"), content);
+  assert.deepStrictEqual(readJsonc(path).mcpServers, {
+    neon: { url: "https://mcp.neon.tech/mcp" },
+  });
+});
+
 await test("cursor upsert replaces an mcpServers value that is not an object", () => {
   const dir = createTempDir();
   const path = writeCursorConfig(

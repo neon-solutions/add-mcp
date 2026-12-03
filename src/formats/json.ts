@@ -9,6 +9,7 @@ import {
   jsoncPath,
   ROOT_CONFIG_KEY,
   isBareServerMap,
+  isConfigObject,
 } from "./utils.js";
 
 function detectIndent(text: string): {
@@ -58,8 +59,17 @@ export interface WriteJsonConfigOptions {
   foldBareServerMap?: boolean;
 }
 
-function isConfigMap(value: unknown): value is ConfigFile {
-  return !!value && typeof value === "object" && !Array.isArray(value);
+function repeatsAKey(
+  content: string,
+  path: string[],
+  names: string[],
+): boolean {
+  const root = jsonc.parseTree(content);
+  const map = root && jsonc.findNodeAtLocation(root, path);
+  const keys = (map?.children ?? []).map(
+    (property) => property.children?.[0]?.value,
+  );
+  return names.some((name) => keys.filter((key) => key === name).length > 1);
 }
 
 /** Preserves comments and formatting when possible */
@@ -94,6 +104,12 @@ export function writeJsonConfig(
     existingConfig = { mcpServers: { ...existingConfig } };
   }
 
+  const incoming = getNestedValue(config, configKey);
+  if (!isConfigObject(incoming)) {
+    throw new Error(
+      `writeJsonConfig: config has no server map at "${configKey}"`,
+    );
+  }
   const existingServers = getNestedValue(existingConfig, configKey);
   dropReplacedServers(existingConfig, config, configKey);
   const mergedConfig = deepMerge(existingConfig, config);
@@ -110,14 +126,17 @@ export function writeJsonConfig(
       if (replaceDocument) {
         updatedContent = edit(originalContent, [], mergedConfig);
       } else if (
-        existingServers === undefined ||
-        isConfigMap(existingServers)
+        (existingServers === undefined || isConfigObject(existingServers)) &&
+        !repeatsAKey(
+          originalContent,
+          jsoncPath(configKey),
+          Object.keys(incoming),
+        )
       ) {
         // Set each server at its own path, so the rest of the server map,
         // comments included, keeps its text.
         updatedContent = originalContent;
-        const incoming = getNestedValue(config, configKey);
-        for (const [name, entry] of Object.entries(incoming ?? {})) {
+        for (const [name, entry] of Object.entries(incoming)) {
           updatedContent = edit(
             updatedContent,
             [...jsoncPath(configKey), name],
@@ -125,7 +144,9 @@ export function writeJsonConfig(
           );
         }
       } else {
-        // A server map that is not an object holds nothing to keep.
+        // A server map that is not an object holds nothing to keep. One that
+        // repeats a name is rewritten too: jsonc.modify edits the first copy,
+        // and agents read the last.
         updatedContent = edit(
           originalContent,
           jsoncPath(configKey),
