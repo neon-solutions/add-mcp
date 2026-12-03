@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- fix installs into JSON configs whose top-level settings all look like MCP servers (each an object with a string `type`, `url`, or `command`, such as `{"theme": {"type": "dark"}}`). add-mcp moved those settings into `mcpServers`, so Cursor and Claude Code treated them as servers and VS Code got them in an `mcpServers` key it does not read. Only files GitHub Copilot CLI reads (its config, and the project `.mcp.json` it shares with Claude Code) still lift a bare root server map into `mcpServers`.
+- fix installs into JSON configs whose top-level settings all look like MCP servers (each an object with a string `type`, `url`, or `command`, such as `{"theme": {"type": "dark"}}`). add-mcp moved those settings into `mcpServers`, so Cursor and other JSON agents treated them as servers, and VS Code got them in an `mcpServers` key it does not read. Only the files GitHub Copilot CLI reads (`~/.copilot/mcp-config.json`, and a project `.mcp.json` or `.github/mcp.json`) still lift a bare root server map into `mcpServers`.
 
 ## [2.6.2] - 2026-12-02
 

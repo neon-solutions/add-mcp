@@ -1765,6 +1765,40 @@ test("installServer - github-copilot-cli global uses mcpServers key and CLI sche
   }
 });
 
+test("installServer - github-copilot-cli global lifts a bare server map into mcpServers", () => {
+  const tempDir = createTempDir();
+  const originalPath = agents["github-copilot-cli"].configPath;
+  const configPath = join(tempDir, "mcp-config.json");
+  agents["github-copilot-cli"].configPath = configPath;
+  writeFileSync(
+    configPath,
+    JSON.stringify({
+      keep: { type: "http", url: "https://keep.example.com/mcp" },
+    }),
+  );
+
+  try {
+    const config = buildServerConfig(
+      parseSource("https://mcp.example.com/mcp"),
+    );
+    const results = installServer("example", config, ["github-copilot-cli"], {
+      routing: new Map<AgentType, "local" | "global">([
+        ["github-copilot-cli", "global"],
+      ]),
+      cwd: tempDir,
+    });
+
+    assert.ok(results.get("github-copilot-cli")?.success);
+    const saved = readJsonConfig(configPath);
+    assert.strictEqual(saved.keep, undefined);
+    const servers = saved.mcpServers as Record<string, Record<string, unknown>>;
+    assert.strictEqual(servers.keep?.url, "https://keep.example.com/mcp");
+    assert.strictEqual(servers.example?.url, "https://mcp.example.com/mcp");
+  } finally {
+    agents["github-copilot-cli"].configPath = originalPath;
+  }
+});
+
 test("installServer - cline-cli global uses mcpServers key and Cline schema", () => {
   const tempDir = createTempDir();
   const originalPath = agents["cline-cli"].configPath;
