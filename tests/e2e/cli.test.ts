@@ -221,6 +221,35 @@ test("E2E CLI: absolute path with spaces accepts repeated --args", () => {
   assert.deepStrictEqual(server.args, ["--port", "3000"]);
 });
 
+test("E2E CLI: refuses a server name that shadows Object.prototype", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  mkdirSync(join(projectDir, ".cursor"), { recursive: true });
+
+  const result = runCli(
+    [
+      "https://mcp.example.com/mcp",
+      "-a",
+      "cursor",
+      "-y",
+      "--name",
+      "constructor",
+    ],
+    projectDir,
+    homeDir,
+  );
+
+  assert.strictEqual(result.status, 1);
+  assert.match(
+    result.stdout + result.stderr,
+    /"constructor" cannot be used as a server name/,
+  );
+  assert.strictEqual(
+    existsSync(join(projectDir, ".cursor", "mcp.json")),
+    false,
+  );
+});
+
 test("E2E CLI: --gitignore adds local config path", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();
@@ -1838,6 +1867,38 @@ test("sync: renames servers to canonical name across agents with -y", () => {
     undefined,
     "Claude Code should no longer have 'neon-mcp'",
   );
+});
+
+test("sync: does not rename an OpenCode server to an Object.prototype name", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+  mkdirSync(join(projectDir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(projectDir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: { valueOf: { url: "https://x.example.com/mcp" } },
+    }),
+  );
+  const opencodePath = join(projectDir, "opencode.json");
+  const opencode = JSON.stringify({
+    mcp: {
+      "long-server-name": {
+        type: "remote",
+        url: "https://x.example.com/mcp",
+        enabled: true,
+      },
+    },
+  });
+  writeFileSync(opencodePath, opencode);
+
+  const result = runCli(["sync", "-y"], projectDir, homeDir);
+
+  assert.strictEqual(result.status, 1, result.stdout);
+  assert.match(
+    result.stdout + result.stderr,
+    /"valueOf" cannot be used as a server name/,
+  );
+  assert.strictEqual(readFileSync(opencodePath, "utf-8"), opencode);
 });
 
 test("sync: wrapping a Copilot bare map removes the old alias", () => {

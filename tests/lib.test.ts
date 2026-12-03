@@ -216,6 +216,67 @@ await test("removeServer returns removed=false when no config file exists", () =
   assert.strictEqual(existsSync(join(dir, ".cursor", "mcp.json")), false);
 });
 
+const prototypeNames = Object.getOwnPropertyNames(Object.prototype);
+
+await test("upsertServer refuses every Object.prototype name and writes nothing", () => {
+  assert.ok(prototypeNames.includes("__proto__"));
+  for (const [agent, file, start] of [
+    ["cursor", ".cursor/mcp.json", '{\n  "mcpServers": {}\n}\n'],
+    [
+      "codex",
+      ".codex/config.toml",
+      '[mcp_servers.keep]\nurl = "https://keep.example.com/mcp"\n',
+    ],
+    ["grok-build", ".grok/config.toml", ""],
+  ] as const) {
+    for (const name of prototypeNames) {
+      const dir = createTempDir();
+      const path = join(dir, file);
+      mkdirSync(join(path, ".."), { recursive: true });
+      if (start) writeFileSync(path, start);
+
+      const result = upsertServer(
+        agent,
+        name,
+        remote("https://mcp.example.com/mcp"),
+        {
+          local: true,
+          cwd: dir,
+        },
+      );
+
+      assert.strictEqual(result.success, false, `${agent} accepted ${name}`);
+      assert.ok(result.error?.includes(`"${name}"`), result.error);
+      assert.strictEqual(
+        existsSync(path) ? readFileSync(path, "utf-8") : "",
+        start,
+        `${agent} changed ${file} for ${name}`,
+      );
+    }
+  }
+});
+
+await test("removeServer still removes a hand-written entry named constructor", () => {
+  const dir = createTempDir();
+  mkdirSync(join(dir, ".cursor"), { recursive: true });
+  const path = join(dir, ".cursor", "mcp.json");
+  writeFileSync(
+    path,
+    JSON.stringify({
+      mcpServers: { constructor: { url: "https://c.example.com" } },
+    }),
+  );
+
+  const result = removeServer("cursor", "constructor", {
+    local: true,
+    cwd: dir,
+  });
+
+  assert.ok(result.success, result.error);
+  assert.strictEqual(result.removed, true);
+  assert.deepStrictEqual(readJson(path).mcpServers, {});
+});
+
 await test("upsertServer returns error result for unknown agent type", () => {
   const dir = createTempDir();
   const result = upsertServer(

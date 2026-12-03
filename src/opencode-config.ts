@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "fs";
 import * as jsonc from "jsonc-parser";
+import { isPrototypeMemberName, prototypeServerNameMessage } from "./schema.js";
 import {
   removeJsonConfigKey,
   writeJsonConfig,
@@ -405,6 +406,9 @@ export function relocateOpenCodeServer(
 ): void {
   if (oldName === newName) {
     return;
+  }
+  if (isPrototypeMemberName(newName)) {
+    throw new Error(prototypeServerNameMessage(newName));
   }
 
   const listed = listOpenCodeServers(configPath);
