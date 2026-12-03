@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- fix installs into JSON configs whose top-level settings all look like MCP servers (each an object with a string `type`, `url`, or `command`, such as `{"theme": {"type": "dark"}}`). add-mcp moved those settings into `mcpServers`, so Cursor and Claude Code treated them as servers and VS Code got them in an `mcpServers` key it does not read. Only files GitHub Copilot CLI reads (its config, and the project `.mcp.json` it shares with Claude Code) still lift a bare root server map into `mcpServers`.
+
 ## [2.6.2] - 2026-12-02
 
 - fix command targets with repeated spaces or tabs, such as `"npx  -y mcp-server-github"`. add-mcp wrote an empty-string argument for each extra space, treated a tab-separated command as a package name, and could infer the wrong server name. Any run of whitespace now separates arguments.

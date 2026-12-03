@@ -475,7 +475,11 @@ export function installServerForAgent(
 
     const config = buildConfigWithKey(configKey, serverName, transformedConfig);
 
-    writeConfig(configPath, config, agent.format, configKey);
+    writeConfig(configPath, config, agent.format, configKey, {
+      // Claude Code shares the project .mcp.json with Copilot CLI.
+      foldBareServerMap:
+        configPath === getConfigPath(agents["github-copilot-cli"], options),
+    });
     rewriteCopilotCliConfig(agentType, configPath);
 
     // Match fx's private profile permissions because --env may contain secrets.

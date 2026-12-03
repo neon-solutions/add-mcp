@@ -49,11 +49,21 @@ export function readJsonConfig(filePath: string): ConfigFile {
   return parsed as ConfigFile;
 }
 
+export interface WriteJsonConfigOptions {
+  /**
+   * The file is one GitHub Copilot CLI reads. Copilot CLI ignores root keys once
+   * mcpServers exists, so a bare root server map is folded into mcpServers
+   * before that wrapper is written, or those servers vanish.
+   */
+  foldBareServerMap?: boolean;
+}
+
 /** Preserves comments and formatting when possible */
 export function writeJsonConfig(
   filePath: string,
   config: ConfigFile,
   configKey: string,
+  options: WriteJsonConfigOptions = {},
 ): void {
   const dir = dirname(filePath);
   if (!existsSync(dir)) {
@@ -72,10 +82,10 @@ export function writeJsonConfig(
     }
   }
 
-  // Copilot CLI ignores root keys once mcpServers exists. Fold a bare map
-  // into mcpServers before writing that wrapper, or those servers vanish.
   const replaceDocument =
-    configKey !== ROOT_CONFIG_KEY && isBareServerMap(existingConfig);
+    options.foldBareServerMap === true &&
+    configKey !== ROOT_CONFIG_KEY &&
+    isBareServerMap(existingConfig);
   if (replaceDocument) {
     existingConfig = { mcpServers: { ...existingConfig } };
   }

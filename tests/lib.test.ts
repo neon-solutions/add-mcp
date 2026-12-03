@@ -695,6 +695,49 @@ await test("claude-code install lifts a Copilot bare .mcp.json into mcpServers",
   assert.strictEqual(claude.url, "https://claude.example.com/mcp");
 });
 
+await test("cursor install leaves top-level settings that look like servers at the root", () => {
+  const dir = createTempDir();
+  mkdirSync(join(dir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(dir, ".cursor", "mcp.json"),
+    JSON.stringify({ theme: { type: "dark" } }),
+  );
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const written = readJson(join(dir, ".cursor", "mcp.json"));
+  assert.deepStrictEqual(written.theme, { type: "dark" });
+  assert.deepStrictEqual(Object.keys(written.mcpServers as object), ["neon"]);
+});
+
+await test("vscode install keeps root settings out of an mcpServers key it does not read", () => {
+  const dir = createTempDir();
+  mkdirSync(join(dir, ".vscode"), { recursive: true });
+  writeFileSync(
+    join(dir, ".vscode", "mcp.json"),
+    JSON.stringify({ proxy: { url: "http://localhost:8080" } }),
+  );
+
+  const installed = upsertServer(
+    "vscode",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const written = readJson(join(dir, ".vscode", "mcp.json"));
+  assert.strictEqual(written.mcpServers, undefined);
+  assert.deepStrictEqual(written.proxy, { url: "http://localhost:8080" });
+  assert.ok((written.servers as Record<string, unknown>).neon);
+});
+
 await test("github-copilot-cli strips comments from an existing project file", () => {
   const dir = createTempDir();
   writeFileSync(
