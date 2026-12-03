@@ -95,7 +95,7 @@ document says which entry such a comment belongs to. The whitespace of other
 entries inside `mcpServers` is not compared. Apart from the unterminated
 TOML string, starting files are well-formed: no malformed JSONC, no root
 array, no `mcpServers` of the wrong type, and no dates or integers beyond
-2^53. What upsert and remove do to an unreadable file is not checked. JSON
+2^53. Server urls and commands are never empty. What upsert and remove do to an unreadable file is not checked. JSON
 starting files hold no `__proto__` key and no server of that name:
 jsonc-parser, which add-mcp reads JSON with, drops the key, so `list` cannot
 show it. The list's identity and `configPath` fields are not compared.
@@ -1816,7 +1816,7 @@ const RUNS = { runs: 15, fixedSeeds: [20261202], bases: 1 } as const;
 const TIMEOUT = 30_000;
 const AUTHORITY = {
   upsert:
-    'Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: a server name that is an Object.prototype property is refused with success: false and an error naming the server, and nothing is written. web/content/docs/03-sdk/01-reference.mdx:22 "Reinstalling an existing name replaces the entire entry rather than merging fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:50 (2.0.0) "unrelated servers and all other config sections are still preserved"; tests/e2e/install.test.ts:1059. Approved for this oracle by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+    'Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: a server name that is an Object.prototype property is refused with success: false and an error naming the server, and nothing is written. web/content/docs/03-sdk/01-reference.mdx:22 "Reinstalling an existing name replaces the entire entry rather than merging fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:62 (2.0.0) "unrelated servers and all other config sections are still preserved"; tests/e2e/install.test.ts:1065. Approved for this oracle by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
   remove:
     'web/content/docs/03-sdk/01-reference.mdx:46 "Removes a server entry ... Succeeds (with removed: false) when the config or entry doesn\'t exist"; tests/formats-remove.test.ts:65 "removes server key, preserves other keys"; tests/lib.test.ts:200. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
   list: 'web/content/docs/03-sdk/01-reference.mdx:60 "Gathers installed servers"; :70 an agent whose config cannot be read is returned with error set. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
@@ -1828,7 +1828,7 @@ const AUTHORITY = {
 const ORDINARY_LIMITS =
   "This property draws printable strings and keys other than type, url, and command; names and keys that shadow Object.prototype, control characters, and server-like top-level tables are in the edge-inputs property of the same law.";
 const TOML_LIMITS =
-  "TOML comments, number types (1.0 becomes 1), and value spelling are not checked; no document promises them for Codex or Grok Build. Starting files are well-formed TOML or JSONC; dates and integers beyond 2^53 are not generated; JSON files hold no __proto__ key (jsonc-parser drops it). Project installs only.";
+  "TOML comments, number types (1.0 becomes 1), and value spelling are not checked; no document promises them for Codex or Grok Build. Starting files are well-formed TOML or JSONC; server urls and commands are never empty; dates and integers beyond 2^53 are not generated; JSON files hold no __proto__ key (jsonc-parser drops it). Project installs only.";
 
 oracleProperty({
   id: "L1 upsert keeps the rest",
