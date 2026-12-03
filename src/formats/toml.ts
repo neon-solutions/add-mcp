@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { dirname } from "path";
-import * as TOML from "@iarna/toml";
+import * as TOML from "smol-toml";
 import type { ConfigFile } from "../types.js";
 import { deepMerge, dropReplacedServers } from "./utils.js";
 
@@ -10,9 +10,40 @@ export function readTomlConfig(filePath: string): ConfigFile {
   }
 
   const content = readFileSync(filePath, "utf-8");
-  const parsed = TOML.parse(content);
+  // Integers past 2^53 stay BigInt, so they are written back unchanged.
+  const parsed = TOML.parse(content, { integersAsBigInt: "asNeeded" });
 
-  return parsed as ConfigFile;
+  return toPlainTable(parsed);
+}
+
+/**
+ * smol-toml builds tables without a prototype. Callers, including SDK users
+ * reading `listInstalledServers` results, get ordinary objects. Keys are
+ * defined rather than assigned, so a table key such as `__proto__` stays data.
+ */
+function toPlainTable(table: TOML.TomlTable): ConfigFile {
+  const plain: ConfigFile = {};
+  for (const [key, value] of Object.entries(table)) {
+    Object.defineProperty(plain, key, {
+      value: toPlainValue(value),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return plain;
+}
+
+function toPlainValue(value: TOML.TomlValue): unknown {
+  if (Array.isArray(value)) return value.map(toPlainValue);
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    Object.getPrototypeOf(value) === null
+  ) {
+    return toPlainTable(value as TOML.TomlTable);
+  }
+  return value;
 }
 
 export function removeTomlConfigKey(
@@ -39,7 +70,7 @@ export function removeTomlConfigKey(
     delete (current as ConfigFile)[serverName];
   }
 
-  const content = TOML.stringify(existing as TOML.JsonMap);
+  const content = TOML.stringify(existing);
   writeFileSync(filePath, content);
 }
 
@@ -60,7 +91,7 @@ export function writeTomlConfig(
 
   dropReplacedServers(existingConfig, config, configKey);
   const mergedConfig = deepMerge(existingConfig, config);
-  const content = TOML.stringify(mergedConfig as TOML.JsonMap);
+  const content = TOML.stringify(mergedConfig);
 
   writeFileSync(filePath, content);
 }

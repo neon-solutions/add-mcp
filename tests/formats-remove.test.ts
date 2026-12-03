@@ -14,12 +14,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as jsonc from "jsonc-parser";
 import yaml from "js-yaml";
-import * as TOML from "@iarna/toml";
+import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import {
   readConfig,
   removeServerFromConfig,
   writeConfig,
 } from "../src/formats/index.js";
+
+// smol-toml tables have no prototype, and deepStrictEqual compares prototypes.
+const TOML = {
+  parse: (text: string) => structuredClone(parseToml(text)),
+  stringify: stringifyToml,
+};
 
 let passed = 0;
 let failed = 0;
@@ -296,7 +302,7 @@ test("TOML: removes server key from nested config", () => {
       neon: { type: "http", url: "https://mcp.neon.tech/mcp" },
       github: { command: "npx", args: ["-y", "mcp-server-github"] },
     },
-  } as TOML.JsonMap);
+  });
   writeFileSync(filePath, tomlContent);
 
   removeServerFromConfig(filePath, "toml", "mcp_servers", "neon");
