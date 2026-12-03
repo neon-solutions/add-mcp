@@ -73,6 +73,7 @@ function runCli(
   // Drop host agent-home overrides unless a test sets them explicitly, so a
   // developer machine (or Junie itself via JUNIE_HOME) cannot leak into e2e.
   for (const key of [
+    "CLINE_DIR",
     "COPILOT_HOME",
     "GROK_HOME",
     "HERMES_HOME",
