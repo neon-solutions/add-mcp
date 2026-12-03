@@ -18,9 +18,7 @@ upsertServer("cursor", "neon", config, { local: true, cwd })
 
 Why can't a writer parse the file, merge the server in, and print the result
 back? Printing loses what parsing lost. Comments are gone after a parse. A key
-named `__proto__` is not an own key after `obj[key] = value`. The JSON writer
-avoids the first by editing only the `mcpServers` value through
-jsonc-parser. The TOML writer re-prints the whole file.
+named `__proto__` is not an own key after `obj[key] = value`.
 
 Three parts carry the behavior. The server map is `mcpServers` (JSON) or
 `mcp_servers` (TOML). The target entry is the one key in it that the call
@@ -38,7 +36,7 @@ The laws, each in its own property:
   reference entry. The reference entry carries the caller's `url`, or its
   `command` and `args`. Docs, SDK reference (web/content/docs/03-sdk/01-reference.mdx:22):
   "Reinstalling an existing name replaces the entire entry rather than merging
-  fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:50.
+  fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:62.
   The exception is a name that is an `Object.prototype` property. Decision by
   Andre Landgraf (GitHub andrelandgraf), 2026-12-02: `upsertServer` refuses
   such a name with `success: false` and an error naming the server, and the
@@ -47,20 +45,20 @@ The laws, each in its own property:
   `removeServer` returns `success: true` and `removed: true` exactly when the
   server map held that name. The file then parses to its data before the
   call without the target entry. A missing file stays missing (reference
-  docs line 46; tests/formats-remove.test.ts:59, tests/lib.test.ts:200).
+  docs line 46; tests/formats-remove.test.ts:65, tests/lib.test.ts:200).
 - L3, list follows the file. After every call, `listInstalledServers`,
   with the agent named and with auto-detection, reports the agent with no
   error. It lists exactly the starting servers plus the names upserted and
   not removed since, each with its starting entry or with the reference
   entry of its latest upsert. Auto-detection leaves the agent out while its
   config file does not exist. A config that cannot be read is listed with
-  no servers and its error set (reference docs lines 60 and 64).
+  no servers and its error set (reference docs lines 60 and 70).
 - L4, Cursor keeps comments. For every `.cursor/mcp.json` that jsonc-parser
   reads without error, every comment outside `mcpServers` survives each call,
   and so does every comment inside another server's entry. When `mcpServers`
   already existed, the text before and after its value is byte-identical
-  (src/formats/json.ts:52 "Preserves comments and formatting when possible";
-  tests/formats-remove.test.ts:108).
+  (src/formats/json.ts:125 "Preserves comments and formatting when possible";
+  tests/formats-remove.test.ts:114).
 - L5, no throw. For every history, `upsertServer` and `removeServer` return
   `{ success, path }` instead of throwing, and `listInstalledServers`
   resolves (README.md:545; reference docs line 40).
@@ -843,7 +841,7 @@ function readFile(agent: Agent, path: string): FileObservation {
     if (AGENTS[agent].format === "toml")
       return { data: encodeParsed(parseToml(content)) };
     // An empty or comment-only JSONC file is an empty config: add-mcp's own
-    // tests install into one (tests/installer.test.ts:1133).
+    // tests install into one (tests/installer.test.ts:1139).
     const json = jsonc.stripComments(content);
     return {
       data: json.trim() === "" ? table([]) : encodeParsed(JSON.parse(json)),
@@ -1145,9 +1143,7 @@ function checkUpsert(plan: Plan, trace: ReadonlyArray<Observation>): Verdict {
         LAW.upsert,
         {
           success: call?.result?.success,
-          names: call?.result?.error?.includes(
-            `"${step.name}" cannot be used as a server name`,
-          ),
+          names: call?.result?.error?.includes(step.name),
         },
         { success: false, names: true },
         "upsertServer did not refuse a name that is an Object.prototype property",
@@ -1241,7 +1237,7 @@ function checkRemove(plan: Plan, trace: ReadonlyArray<Observation>): Verdict {
 }
 
 // What the check compares of one list result. The error text is not
-// promised, only that it is set (reference docs line 64).
+// promised, only that it is set (reference docs line 70).
 const listed = (o: ListObservation | undefined) =>
   o === undefined
     ? undefined
@@ -1822,10 +1818,10 @@ const AUTHORITY = {
   upsert:
     'Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: a server name that is an Object.prototype property is refused with success: false and an error naming the server, and nothing is written. web/content/docs/03-sdk/01-reference.mdx:22 "Reinstalling an existing name replaces the entire entry rather than merging fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:50 (2.0.0) "unrelated servers and all other config sections are still preserved"; tests/e2e/install.test.ts:1059. Approved for this oracle by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
   remove:
-    'web/content/docs/03-sdk/01-reference.mdx:46 "Removes a server entry ... Succeeds (with removed: false) when the config or entry doesn\'t exist"; tests/formats-remove.test.ts:59 "removes server key, preserves other keys"; tests/lib.test.ts:200. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
-  list: 'web/content/docs/03-sdk/01-reference.mdx:60 "Gathers installed servers"; :64 an agent whose config cannot be read is returned with error set. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+    'web/content/docs/03-sdk/01-reference.mdx:46 "Removes a server entry ... Succeeds (with removed: false) when the config or entry doesn\'t exist"; tests/formats-remove.test.ts:65 "removes server key, preserves other keys"; tests/lib.test.ts:200. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+  list: 'web/content/docs/03-sdk/01-reference.mdx:60 "Gathers installed servers"; :70 an agent whose config cannot be read is returned with error set. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
   comments:
-    'src/formats/json.ts:52 "Preserves comments and formatting when possible"; tests/formats-remove.test.ts:108 "JSON: preserves comments in JSONC files"; tests/e2e/install.test.ts:1496. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+    'src/formats/json.ts:125 "Preserves comments and formatting when possible"; tests/formats-remove.test.ts:114 "JSON: preserves comments in JSONC files"; tests/e2e/install.test.ts:1502. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
   noThrow:
     'README.md:545 "upsertServer and removeServer return { success, path, error? } rather than throwing"; web/content/docs/03-sdk/01-reference.mdx:40 "Never throws". Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
 } as const;

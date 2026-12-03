@@ -38,3 +38,6 @@ coverage/
 
 # Vercel project link
 .vercel/
+
+# @tanstack/oracles gap-check session directories
+.oracle-gaps-*/

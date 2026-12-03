@@ -12,8 +12,8 @@
         "yaml": "^2.9.1",
       },
       "devDependencies": {
-        "@tanstack/eslint-plugin-oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@fee6439",
-        "@tanstack/oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@fee6439",
+        "@tanstack/eslint-plugin-oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc",
+        "@tanstack/oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc",
         "@types/js-yaml": "^4.0.9",
         "@types/node": "^22.10.0",
         "@typescript-eslint/parser": "^8",
@@ -229,9 +229,9 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@tanstack/eslint-plugin-oracles": ["@tanstack/eslint-plugin-oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@fee6439", { "peerDependencies": { "eslint": "^9.0.0 || ^10.0.0" } }, "sha512-hlu6ltH02G6UAQ+I5zSekMvsGFljGhHUdlmHjsR/InWB+nJUpPqvu5t86+rhhfZ+LDuAHnsj9sAEC7Yk0YxsmQ=="],
+    "@tanstack/eslint-plugin-oracles": ["@tanstack/eslint-plugin-oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc", { "peerDependencies": { "eslint": "^9.0.0 || ^10.0.0" } }, "sha512-hlu6ltH02G6UAQ+I5zSekMvsGFljGhHUdlmHjsR/InWB+nJUpPqvu5t86+rhhfZ+LDuAHnsj9sAEC7Yk0YxsmQ=="],
 
-    "@tanstack/oracles": ["@tanstack/oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@fee6439", { "dependencies": { "typescript-for-tanstack-oracles": "npm:typescript@^5.9.2" }, "peerDependencies": { "fast-check": "^4.0.0", "vitest": "^4.1.0 || ^5.0.0" }, "bin": { "oracle-gaps": "./oracle-gaps/index.mjs" } }, "sha512-LAtR/+/ohXRhFh4e8KlT4QIieYiWYbTFnSb0huBQVvf8SANND6x3Jtvk7d/aoh1IBJ0JuwMGvmH09ee3oHSE6A=="],
+    "@tanstack/oracles": ["@tanstack/oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc", { "dependencies": { "typescript-for-tanstack-oracles": "npm:typescript@^5.9.2" }, "peerDependencies": { "fast-check": "^4.0.0", "vitest": "^4.1.0 || ^5.0.0" }, "bin": { "oracle-gaps": "./oracle-gaps/index.mjs" } }, "sha512-LAtR/+/ohXRhFh4e8KlT4QIieYiWYbTFnSb0huBQVvf8SANND6x3Jtvk7d/aoh1IBJ0JuwMGvmH09ee3oHSE6A=="],
 
     "@types/chai": ["@types/chai@5.2.3", "", { "dependencies": { "@types/deep-eql": "*", "assertion-error": "^2.0.1" } }, "sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA=="],
 

@@ -36,7 +36,7 @@
     "fallow": "fallow",
     "prepublishOnly": "npm run build",
     "test:oracles": "vitest run --config vitest.config.ts",
-    "lint:oracles": "eslint tests/config-preservation.oracle.test.ts src",
+    "lint:oracles": "eslint \"tests/**/*oracle*.test.ts\" src",
     "gaps:oracles": "oracle-gaps --package . --source src/lib.ts,src/reader.ts,src/installer.ts,src/formats/json.ts,src/formats/toml.ts,src/formats/utils.ts,src/formats/index.ts --seed 20261202"
   },
   "keywords": [
@@ -88,8 +88,8 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@tanstack/eslint-plugin-oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@fee6439",
-    "@tanstack/oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@fee6439",
+    "@tanstack/eslint-plugin-oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc",
+    "@tanstack/oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.10.0",
     "@typescript-eslint/parser": "^8",
