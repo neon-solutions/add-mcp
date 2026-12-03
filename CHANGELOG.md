@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and the error position. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.
 - fix Codex and Grok Build installs and removes for TOML configs that add-mcp misread or damaged. A string holding the same control character twice (for example an ANSI escape in a status line) was written back with a raw control character, so the file stopped parsing for add-mcp and for Codex. Tables or keys named `constructor`, `toString`, and the like made reads fail, and valid TOML 1.0 such as local times or mixed-type arrays was refused. add-mcp now reads and writes TOML with `smol-toml`. Rewritten files keep the same layout with three visible differences: sub-tables are no longer indented, integers are written without `_` separators, and multi-line strings (`"""..."""`) are written as single-line strings with `\n` escapes. The values are unchanged.
