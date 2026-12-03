@@ -4,7 +4,7 @@
  * Tests for how a typed target becomes a server config:
  * parseSource() followed by buildServerConfig().
  *
- * Run with: npx tsx tests/source-to-config.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/source-to-config.test.ts
  */
 
 import assert from "node:assert";

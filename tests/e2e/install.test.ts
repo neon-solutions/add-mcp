@@ -6,7 +6,7 @@
  * These tests create temporary directories, install MCP servers,
  * and verify the config files are created correctly.
  *
- * Run with: npx tsx tests/e2e/install.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/e2e/install.test.ts
  */
 
 import assert from "node:assert";

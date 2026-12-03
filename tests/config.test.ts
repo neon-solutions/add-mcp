@@ -3,7 +3,7 @@
 /**
  * Unit tests for config.ts - persistence for user preferences and registry config.
  *
- * Run with: npx tsx tests/config.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/config.test.ts
  */
 
 import assert from "node:assert";

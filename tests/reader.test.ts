@@ -3,7 +3,7 @@
 /**
  * Unit tests for reader.ts
  *
- * Run with: npx tsx tests/reader.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/reader.test.ts
  */
 
 import assert from "node:assert";

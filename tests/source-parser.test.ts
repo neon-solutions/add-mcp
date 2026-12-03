@@ -3,7 +3,7 @@
 /**
  * Unit tests for source-parser.ts
  *
- * Run with: npx tsx tests/source-parser.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/source-parser.test.ts
  */
 
 import assert from "node:assert";

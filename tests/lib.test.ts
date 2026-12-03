@@ -3,7 +3,7 @@
 /**
  * Unit tests for lib.ts (programmatic API)
  *
- * Run with: npx tsx tests/lib.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/lib.test.ts
  */
 
 import assert from "node:assert";
