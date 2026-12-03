@@ -85,7 +85,7 @@ export function isPrototypeMemberName(name: string): boolean {
 }
 
 export function prototypeServerNameMessage(name: string): string {
-  return `"${name}" cannot be used as a server name: every JavaScript object has a built-in property with that name (Object.prototype), so add-mcp cannot store and read back a server under it.`;
+  return `"${name}" cannot be used as a server name: it is a built-in JavaScript object property (Object.prototype).`;
 }
 
 export function invalidBearerTokenEnvMessage(value: string): string {
