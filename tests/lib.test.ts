@@ -989,6 +989,102 @@ await test("cursor upsert replaces an mcpServers value that is not an object", (
   });
 });
 
+await test("cursor upsert refuses a config that is not valid JSON and leaves it", () => {
+  const dir = createTempDir();
+  const content = '{\n  "theme": "dark",\n  "mcpServers": {\n';
+  const path = writeCursorConfig(dir, content);
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+
+  assert.strictEqual(installed.success, false);
+  assert.match(
+    installed.error ?? "",
+    /mcp\.json is not valid JSON: CloseBraceExpected at line 4, column 1/,
+  );
+  assert.strictEqual(readFileSync(path, "utf-8"), content);
+});
+
+await test("cursor upsert edits a config that starts with a byte order mark", () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(
+    dir,
+    '\uFEFF{\n  "mcpServers": {}\n} // mine\n',
+  );
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const content = readFileSync(path, "utf-8");
+  assert.ok(content.startsWith("\uFEFF"), "byte order mark dropped");
+  assert.ok(content.includes("// mine"), content);
+  assert.deepStrictEqual(readJsonc(path).mcpServers, {
+    neon: { url: "https://mcp.neon.tech/mcp" },
+  });
+});
+
+await test("cursor upsert refuses a config whose top level is not an object", () => {
+  const dir = createTempDir();
+  const content = '[{ "url": "https://keep.example.com/mcp" }] // mine\n';
+  const path = writeCursorConfig(dir, content);
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+
+  assert.strictEqual(installed.success, false);
+  assert.match(
+    installed.error ?? "",
+    /does not hold a JSON object at the top level/,
+  );
+  assert.strictEqual(readFileSync(path, "utf-8"), content);
+});
+
+await test("cursor remove refuses a config that is not valid JSON and leaves it", () => {
+  const dir = createTempDir();
+  const content =
+    '{ "mcpServers": { "neon": { "url": "https://mcp.neon.tech/mcp" } } } trailing\n';
+  const path = writeCursorConfig(dir, content);
+
+  const removed = removeServer("cursor", "neon", { local: true, cwd: dir });
+
+  assert.strictEqual(removed.success, false);
+  assert.match(removed.error ?? "", /is not valid JSON: InvalidSymbol/);
+  assert.strictEqual(readFileSync(path, "utf-8"), content);
+});
+
+await test("cursor remove of the only server keeps a trailing-comma file valid", () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(
+    dir,
+    '{\n  // mine\n  "mcpServers": {\n    "neon": { "url": "https://mcp.neon.tech/mcp" },\n  },\n}\n',
+  );
+
+  const removed = removeServer("cursor", "neon", { local: true, cwd: dir });
+  assert.ok(removed.success, removed.error);
+  assert.strictEqual(removed.removed, true);
+
+  const errors: jsonc.ParseError[] = [];
+  const parsed = jsonc.parse(readFileSync(path, "utf-8"), errors, {
+    allowTrailingComma: true,
+  }) as { mcpServers: Record<string, unknown> };
+  assert.deepStrictEqual(errors, []);
+  assert.deepStrictEqual(parsed.mcpServers, {});
+  assert.ok(readFileSync(path, "utf-8").includes("// mine"));
+});
+
 await test("cursor install leaves top-level settings that look like servers at the root", () => {
   const dir = createTempDir();
   mkdirSync(join(dir, ".cursor"), { recursive: true });

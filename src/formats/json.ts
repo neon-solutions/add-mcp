@@ -59,6 +59,56 @@ export interface WriteJsonConfigOptions {
   foldBareServerMap?: boolean;
 }
 
+function position(content: string, offset: number): string {
+  const lines = content.slice(0, offset).split("\n");
+  return `line ${lines.length}, column ${(lines.at(-1) ?? "").length + 1}`;
+}
+
+// jsonc-parser reads a UTF-8 byte order mark as an invalid symbol; editors
+// that save one still read the file as JSON.
+const withoutBom = (content: string) => content.replace(/^\uFEFF/, "");
+
+/**
+ * Empty and comment-only files are an empty config. A file with a syntax
+ * error or a top level that is not an object is refused, because an edit
+ * would keep it broken or replace it.
+ */
+function parseForEdit(filePath: string, rawContent: string): ConfigFile {
+  const content = withoutBom(rawContent);
+  if (jsonc.stripComments(content).trim() === "") return {};
+  const errors: jsonc.ParseError[] = [];
+  const parsed: unknown = jsonc.parse(content, errors, {
+    allowTrailingComma: true,
+  });
+  const [first] = errors;
+  if (first) {
+    throw new Error(
+      `${filePath} is not valid JSON: ${jsonc.printParseErrorCode(first.error)} at ${position(content, first.offset)}. add-mcp left the file unchanged.`,
+    );
+  }
+  if (!isConfigObject(parsed)) {
+    throw new Error(
+      `${filePath} does not hold a JSON object at the top level. add-mcp left the file unchanged.`,
+    );
+  }
+  return parsed;
+}
+
+function parses(content: string): boolean {
+  const errors: jsonc.ParseError[] = [];
+  jsonc.parse(withoutBom(content), errors, { allowTrailingComma: true });
+  return errors.length === 0;
+}
+
+function writeChecked(filePath: string, content: string): void {
+  if (!parses(content)) {
+    throw new Error(
+      `add-mcp could not edit ${filePath} without breaking its JSON. The file is unchanged.`,
+    );
+  }
+  writeFileSync(filePath, content);
+}
+
 function repeatsAKey(
   content: string,
   path: string[],
@@ -89,11 +139,7 @@ export function writeJsonConfig(
 
   if (existsSync(filePath)) {
     originalContent = readFileSync(filePath, "utf-8");
-    // jsonc.parse returns undefined for empty and comment-only files.
-    const parsed: unknown = jsonc.parse(originalContent);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      existingConfig = parsed as ConfigFile;
-    }
+    existingConfig = parseForEdit(filePath, originalContent);
   }
 
   const replaceDocument =
@@ -115,49 +161,41 @@ export function writeJsonConfig(
   const mergedConfig = deepMerge(existingConfig, config);
 
   if (originalContent) {
-    try {
-      const formattingOptions = detectIndent(originalContent);
-      const edit = (content: string, path: string[], value: unknown) =>
-        jsonc.applyEdits(
-          content,
-          jsonc.modify(content, path, value, { formattingOptions }),
-        );
-      let updatedContent: string;
-      if (replaceDocument) {
-        updatedContent = edit(originalContent, [], mergedConfig);
-      } else if (
-        (existingServers === undefined || isConfigObject(existingServers)) &&
-        !repeatsAKey(
-          originalContent,
-          jsoncPath(configKey),
-          Object.keys(incoming),
-        )
-      ) {
-        // Set each server at its own path, so the rest of the server map,
-        // comments included, keeps its text.
-        updatedContent = originalContent;
-        for (const [name, entry] of Object.entries(incoming)) {
-          updatedContent = edit(
-            updatedContent,
-            [...jsoncPath(configKey), name],
-            entry,
-          );
-        }
-      } else {
-        // A server map that is not an object holds nothing to keep. One that
-        // repeats a name is rewritten too: jsonc.modify edits the first copy,
-        // and agents read the last.
+    const formattingOptions = detectIndent(originalContent);
+    const edit = (content: string, path: string[], value: unknown) =>
+      jsonc.applyEdits(
+        content,
+        jsonc.modify(content, path, value, { formattingOptions }),
+      );
+    let updatedContent: string;
+    if (replaceDocument) {
+      updatedContent = edit(originalContent, [], mergedConfig);
+    } else if (
+      (existingServers === undefined || isConfigObject(existingServers)) &&
+      !repeatsAKey(originalContent, jsoncPath(configKey), Object.keys(incoming))
+    ) {
+      // Set each server at its own path, so the rest of the server map,
+      // comments included, keeps its text.
+      updatedContent = originalContent;
+      for (const [name, entry] of Object.entries(incoming)) {
         updatedContent = edit(
-          originalContent,
-          jsoncPath(configKey),
-          getNestedValue(mergedConfig, configKey),
+          updatedContent,
+          [...jsoncPath(configKey), name],
+          entry,
         );
       }
-      writeFileSync(filePath, updatedContent);
-      return;
-    } catch {
-      // jsonc-parser failed, fall back to JSON.stringify
+    } else {
+      // A server map that is not an object holds nothing to keep. One that
+      // repeats a name is rewritten too: jsonc.modify edits the first copy,
+      // and agents read the last.
+      updatedContent = edit(
+        originalContent,
+        jsoncPath(configKey),
+        getNestedValue(mergedConfig, configKey),
+      );
     }
+    writeChecked(filePath, updatedContent);
+    return;
   }
 
   writeFileSync(filePath, JSON.stringify(mergedConfig, null, 2));
@@ -185,28 +223,29 @@ export function removeJsonConfigKey(
   }
 
   const originalContent = readFileSync(filePath, "utf-8");
+  const parsed = parseForEdit(filePath, originalContent);
   const configKeyPath = jsoncPath(configKey);
-
-  try {
-    const edits = jsonc.modify(
+  const formattingOptions = detectIndent(originalContent);
+  const remove = (path: string[], value: unknown) =>
+    jsonc.applyEdits(
       originalContent,
-      [...configKeyPath, serverName],
-      undefined,
-      { formattingOptions: detectIndent(originalContent) },
+      jsonc.modify(originalContent, path, value, { formattingOptions }),
     );
-    const updatedContent = jsonc.applyEdits(originalContent, edits);
-    writeFileSync(filePath, updatedContent);
-    return;
-  } catch {
-    // jsonc-parser failed, fall back to manual removal
-  }
 
-  const parsed = jsonc.parse(originalContent) as ConfigFile;
   const servers = getNestedValue(parsed, configKey);
-  if (servers && typeof servers === "object" && serverName in servers) {
-    delete (servers as ConfigFile)[serverName];
+  if (
+    !isConfigObject(servers) ||
+    !Object.prototype.hasOwnProperty.call(servers, serverName)
+  ) {
+    return;
   }
-  writeFileSync(filePath, JSON.stringify(parsed, null, 2));
+  let updatedContent = remove([...configKeyPath, serverName], undefined);
+  // jsonc-parser leaves "{ , }" when it removes the only entry of a map with a
+  // trailing comma; an empty map is what that remove means.
+  if (!parses(updatedContent) && Object.keys(servers).length === 1) {
+    updatedContent = remove(configKeyPath, {});
+  }
+  writeChecked(filePath, updatedContent);
 }
 
 export function setNestedValue(
