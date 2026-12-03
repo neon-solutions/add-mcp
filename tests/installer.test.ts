@@ -29,14 +29,14 @@ import { parseSource } from "../src/source-parser.js";
 import { applyFieldSupport } from "../src/schema.js";
 import * as jsonc from "jsonc-parser";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+import yaml from "js-yaml";
+import type { AgentType } from "../src/types.js";
 
 // smol-toml tables have no prototype, and deepStrictEqual compares prototypes.
 const TOML = {
   parse: (text: string) => structuredClone(parseToml(text)),
   stringify: stringifyToml,
 };
-import yaml from "js-yaml";
-import type { AgentType } from "../src/types.js";
 
 let passed = 0;
 let failed = 0;

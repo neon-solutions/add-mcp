@@ -15,17 +15,17 @@ import { fileURLToPath } from "node:url";
 import * as jsonc from "jsonc-parser";
 import yaml from "js-yaml";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+import {
+  readConfig,
+  removeServerFromConfig,
+  writeConfig,
+} from "../src/formats/index.js";
 
 // smol-toml tables have no prototype, and deepStrictEqual compares prototypes.
 const TOML = {
   parse: (text: string) => structuredClone(parseToml(text)),
   stringify: stringifyToml,
 };
-import {
-  readConfig,
-  removeServerFromConfig,
-  writeConfig,
-} from "../src/formats/index.js";
 
 let passed = 0;
 let failed = 0;

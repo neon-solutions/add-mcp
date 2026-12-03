@@ -22,12 +22,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import yaml from "js-yaml";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
-
-// smol-toml tables have no prototype, and deepStrictEqual compares prototypes.
-const TOML = {
-  parse: (text: string) => structuredClone(parseToml(text)),
-  stringify: stringifyToml,
-};
 import * as jsonc from "jsonc-parser";
 import { parseSource } from "../../src/source-parser.js";
 import {
@@ -37,6 +31,12 @@ import {
 import { agents } from "../../src/agents.js";
 import { writeConfig, buildConfigWithKey } from "../../src/formats/index.js";
 import type { AgentType } from "../../src/types.js";
+
+// smol-toml tables have no prototype, and deepStrictEqual compares prototypes.
+const TOML = {
+  parse: (text: string) => structuredClone(parseToml(text)),
+  stringify: stringifyToml,
+};
 
 let passed = 0;
 let failed = 0;

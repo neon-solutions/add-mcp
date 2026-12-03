@@ -266,6 +266,11 @@ await test("codex install works beside tables named after Object.prototype membe
     codex?.servers.map((server) => server.serverName),
     ["neon"],
   );
+  // SDK callers get ordinary objects, as they did before the TOML library change.
+  assert.strictEqual(
+    Object.getPrototypeOf(codex?.servers[0]?.config),
+    Object.prototype,
+  );
 });
 
 await test("codex install accepts TOML 1.0 local times, mixed arrays, and large integers", () => {
