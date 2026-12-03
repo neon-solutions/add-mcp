@@ -16,7 +16,13 @@ import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
-import * as TOML from "@iarna/toml";
+import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+
+// smol-toml tables have no prototype, and deepStrictEqual compares prototypes.
+const TOML = {
+  parse: (text: string) => structuredClone(parseToml(text)),
+  stringify: stringifyToml,
+};
 
 let passed = 0;
 let failed = 0;

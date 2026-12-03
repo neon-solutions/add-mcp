@@ -208,6 +208,90 @@ await test("removeServer returns removed=false when server is absent", () => {
   assert.ok(servers.kept);
 });
 
+function writeCodexConfig(dir: string, content: string): string {
+  mkdirSync(join(dir, ".codex"), { recursive: true });
+  const path = join(dir, ".codex", "config.toml");
+  writeFileSync(path, content);
+  return path;
+}
+
+await test("codex install keeps a string with repeated control characters readable", () => {
+  const dir = createTempDir();
+  const path = writeCodexConfig(
+    dir,
+    'status_line = "\\u001b[1mcodex\\u001b[0m"\n',
+  );
+
+  const installed = upsertServer(
+    "codex",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    {
+      local: true,
+      cwd: dir,
+    },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const removed = removeServer("codex", "neon", { local: true, cwd: dir });
+  assert.ok(removed.success, removed.error);
+  assert.strictEqual(removed.removed, true);
+  assert.ok(
+    readFileSync(path, "utf-8").includes('"\\u001b[1mcodex\\u001b[0m"'),
+    readFileSync(path, "utf-8"),
+  );
+});
+
+await test("codex install works beside tables named after Object.prototype members", async () => {
+  const dir = createTempDir();
+  writeCodexConfig(
+    dir,
+    'toString = "kept"\n\n[profiles.constructor]\nmodel = "gpt-5"\n',
+  );
+
+  const installed = upsertServer(
+    "codex",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    {
+      local: true,
+      cwd: dir,
+    },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const [codex] = await listInstalledServers({ agents: ["codex"], cwd: dir });
+  assert.strictEqual(codex?.error, undefined);
+  assert.deepStrictEqual(
+    codex?.servers.map((server) => server.serverName),
+    ["neon"],
+  );
+});
+
+await test("codex install accepts TOML 1.0 local times, mixed arrays, and large integers", () => {
+  const dir = createTempDir();
+  const path = writeCodexConfig(
+    dir,
+    'quiet_from = 22:00:00\nretry = [1, "never"]\nbuild_id = 9007199254740993\n',
+  );
+
+  const installed = upsertServer(
+    "codex",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    {
+      local: true,
+      cwd: dir,
+    },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const content = readFileSync(path, "utf-8");
+  assert.match(content, /^quiet_from = 22:00:00/m);
+  assert.match(content, /^retry = \[ 1, "never" \]$/m);
+  assert.match(content, /^build_id = 9007199254740993$/m);
+});
+
 await test("removeServer returns removed=false when no config file exists", () => {
   const dir = createTempDir();
   const result = removeServer("cursor", "ghost", { local: true, cwd: dir });

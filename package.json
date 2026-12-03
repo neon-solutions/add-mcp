@@ -78,10 +78,10 @@
   },
   "dependencies": {
     "@clack/prompts": "^0.9.1",
-    "@iarna/toml": "^2.2.5",
     "chalk": "^5.4.1",
     "commander": "^13.1.0",
     "jsonc-parser": "^3.3.1",
+    "smol-toml": "^1.9.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

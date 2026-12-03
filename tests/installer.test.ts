@@ -28,7 +28,13 @@ import { removeServer } from "../src/lib.js";
 import { parseSource } from "../src/source-parser.js";
 import { applyFieldSupport } from "../src/schema.js";
 import * as jsonc from "jsonc-parser";
-import * as TOML from "@iarna/toml";
+import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+
+// smol-toml tables have no prototype, and deepStrictEqual compares prototypes.
+const TOML = {
+  parse: (text: string) => structuredClone(parseToml(text)),
+  stringify: stringifyToml,
+};
 import yaml from "js-yaml";
 import type { AgentType } from "../src/types.js";
 
@@ -71,7 +77,7 @@ function readJsonConfig(filePath: string): Record<string, unknown> {
 }
 
 function readTomlConfig(filePath: string): Record<string, unknown> {
-  return TOML.parse(readFileSync(filePath, "utf-8")) as Record<string, unknown>;
+  return TOML.parse(readFileSync(filePath, "utf-8"));
 }
 
 // buildServerConfig tests - Remote
