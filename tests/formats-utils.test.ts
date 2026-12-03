@@ -3,7 +3,7 @@
 /**
  * Unit tests for formats utils
  *
- * Run with: npx tsx tests/formats-utils.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/formats-utils.test.ts
  */
 
 import assert from "node:assert";

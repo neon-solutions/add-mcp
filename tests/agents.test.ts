@@ -3,7 +3,7 @@
 /**
  * Unit tests for agents.ts - detection and routing functions
  *
- * Run with: npx tsx tests/agents.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/agents.test.ts
  */
 
 import assert from "node:assert";

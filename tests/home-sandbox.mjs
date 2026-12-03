@@ -15,6 +15,12 @@ import { fileURLToPath } from "node:url";
 const realHome = resolve(userInfo().homedir);
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const tempRoot = resolve(tmpdir());
+const inside = (path, dir) => path === dir || path.startsWith(dir + sep);
+if (inside(realHome, tempRoot) || inside(realHome, repoRoot)) {
+  throw new Error(
+    `home-sandbox: ${tempRoot} or ${repoRoot} contains the real home ${realHome}, so writes into it cannot be told apart from test writes`,
+  );
+}
 
 // A spawned process inherits the parent's sandbox, and keeps a HOME a test set
 // for it explicitly.
@@ -39,6 +45,7 @@ if (!process.env.ADD_MCP_TEST_HOME) {
       .filter(Boolean)
       .join(" "),
   });
+  process.on("exit", () => fs.rmSync(home, { recursive: true, force: true }));
 }
 
 if (resolve(homedir()) === realHome) {
@@ -47,7 +54,6 @@ if (resolve(homedir()) === realHome) {
   );
 }
 
-const inside = (path, dir) => path === dir || path.startsWith(dir + sep);
 const toPath = (target) => {
   if (typeof target === "string") return resolve(target);
   if (target instanceof URL) return fileURLToPath(target);

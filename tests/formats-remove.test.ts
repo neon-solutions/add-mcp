@@ -3,7 +3,7 @@
 /**
  * Unit tests for removeServerFromConfig across JSON, YAML, and TOML formats.
  *
- * Run with: npx tsx tests/formats-remove.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/formats-remove.test.ts
  */
 
 import assert from "node:assert";

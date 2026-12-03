@@ -10,7 +10,7 @@
 
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 
@@ -72,6 +72,21 @@ test("a spawned process inherits the sandbox", () => {
   );
   assert.strictEqual(result.status, 0, result.stderr);
   assert.strictEqual(result.stdout.trim(), sandbox);
+});
+
+test("every test script entry loads the sandbox", () => {
+  const { scripts } = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf-8"),
+  ) as { scripts: Record<string, string> };
+  for (const name of ["test", "test:unit", "test:e2e"]) {
+    for (const command of scripts[name]?.split("&&") ?? []) {
+      assert.match(
+        command.trim(),
+        /^tsx --import \.\/tests\/home-sandbox\.mjs tests\//,
+        `${name}: ${command.trim()}`,
+      );
+    }
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

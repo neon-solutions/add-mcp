@@ -15,7 +15,7 @@ A CLI to install MCP servers for different coding agents (Claude Code, Cursor, V
 
 1. **Branch from up-to-date `main`** — `git checkout main && git pull`.
 2. **Implement the change** — keep the diff focused; match existing style and patterns.
-3. **Tests** — add or extend tests so behavior and edge cases are covered by the spec. Prefer **unit tests without mocks** and **e2e tests without mocks** (this repo’s style). Test files are listed one by one in the `test`, `test:unit`, and `test:e2e` scripts; add a new one as `tsx --import ./tests/home-sandbox.mjs tests/<name>.test.ts`. The preload points HOME and every agent home variable at a temp directory and fails the run on any write into the real home, so global installs in tests never touch your own agent configs.
+3. **Tests** — add or extend tests so behavior and edge cases are covered by the spec. Prefer **unit tests without mocks** and **e2e tests without mocks** (this repo’s style). Test files are listed one by one in the `test`, `test:unit`, and `test:e2e` scripts; add a new one as `tsx --import ./tests/home-sandbox.mjs tests/<name>.test.ts`. The preload points HOME and every agent home variable at a temp directory, so global installs in tests never touch your own agent configs, and fails the run when an `fs` write call (`writeFile`, `mkdir`, `rm`, `rename`, `copyFile`, and their sync and promise forms) targets the real home outside the repo.
 4. **Typecheck** — `bun run typecheck`; fix all reported issues.
 5. **Tests** — `bun run test`; fix failures.
 6. **Quality pass** — run `bun run fmt`, then `bun run build`, `bun run typecheck`, and `bun run test` again so formatting, build, types, and tests are all green.

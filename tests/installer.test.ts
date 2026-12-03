@@ -3,7 +3,7 @@
 /**
  * Unit tests for installer.ts
  *
- * Run with: npx tsx tests/installer.test.ts
+ * Run with: npx tsx --import ./tests/home-sandbox.mjs tests/installer.test.ts
  */
 
 import assert from "node:assert";
