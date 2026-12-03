@@ -34,7 +34,10 @@
     "test:e2e": "tsx --import ./tests/home-sandbox.mjs tests/e2e/install.test.ts && tsx --import ./tests/home-sandbox.mjs tests/e2e/cli.test.ts && tsx --import ./tests/home-sandbox.mjs tests/e2e/registry-verify.test.ts",
     "typecheck": "tsc --noEmit",
     "fallow": "fallow",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "test:oracles": "vitest run --config vitest.config.ts",
+    "lint:oracles": "eslint \"tests/**/*oracle*.test.ts\" src",
+    "gaps:oracles": "oracle-gaps --package . --source src/lib.ts,src/reader.ts,src/installer.ts,src/formats/json.ts,src/formats/toml.ts,src/formats/utils.ts,src/formats/index.ts --seed 20261202"
   },
   "keywords": [
     "cli",
@@ -85,14 +88,20 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@tanstack/eslint-plugin-oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc",
+    "@tanstack/oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.10.0",
+    "@typescript-eslint/parser": "^8",
+    "eslint": "^9",
     "fallow": "^2.61.0",
+    "fast-check": "^4",
     "js-yaml": "^4.1.0",
     "prettier": "^3.8.1",
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
+    "vitest": "^4.1",
     "zod": "^4.3.6"
   },
   "engines": {

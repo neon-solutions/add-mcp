@@ -15,11 +15,18 @@ import { fileURLToPath } from "node:url";
 const realHome = resolve(userInfo().homedir);
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const tempRoot = resolve(tmpdir());
+// GitHub Actions keeps RUNNER_TEMP, and the step summary file Vitest's
+// reporter writes, under the runner's home.
+const writableRoots = [repoRoot, tempRoot, process.env.RUNNER_TEMP]
+  .filter(Boolean)
+  .map((dir) => resolve(dir));
 const inside = (path, dir) => path === dir || path.startsWith(dir + sep);
-if (inside(realHome, tempRoot) || inside(realHome, repoRoot)) {
-  throw new Error(
-    `home-sandbox: ${tempRoot} or ${repoRoot} contains the real home ${realHome}, so writes into it cannot be told apart from test writes`,
-  );
+for (const dir of writableRoots) {
+  if (inside(realHome, dir)) {
+    throw new Error(
+      `home-sandbox: ${dir} contains the real home ${realHome}, so writes into it cannot be told apart from test writes`,
+    );
+  }
 }
 
 // A spawned process inherits the parent's sandbox, and keeps a HOME a test set
@@ -65,8 +72,7 @@ const fenced = (target) => {
   return (
     path !== undefined &&
     inside(path, realHome) &&
-    !inside(path, repoRoot) &&
-    !inside(path, tempRoot)
+    !writableRoots.some((dir) => inside(path, dir))
   );
 };
 
