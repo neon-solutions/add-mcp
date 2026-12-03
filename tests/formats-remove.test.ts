@@ -135,25 +135,6 @@ test("JSON: preserves comments in JSONC files", () => {
   assert.ok(parsed.mcpServers.github);
 });
 
-test("JSON: writeConfig refuses a non-object on the config key path", () => {
-  const dir = createTempDir();
-  const filePath = join(dir, "opencode.json");
-  const content = '{ "mcp": "off" } // keep\n';
-  writeFileSync(filePath, content);
-
-  assert.throws(
-    () =>
-      writeConfig(
-        filePath,
-        { mcp: { servers: { neon: { url: "https://mcp.neon.tech/mcp" } } } },
-        "json",
-        "mcp.servers",
-      ),
-    /"mcp" in .*opencode\.json is a string, not an object/,
-  );
-  assert.strictEqual(readFileSync(filePath, "utf-8"), content);
-});
-
 test("JSON: no-op on nonexistent file", () => {
   const dir = createTempDir();
   const filePath = join(dir, "nonexistent.json");

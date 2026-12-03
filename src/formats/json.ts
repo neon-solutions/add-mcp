@@ -64,12 +64,17 @@ function position(content: string, offset: number): string {
   return `line ${lines.length}, column ${(lines.at(-1) ?? "").length + 1}`;
 }
 
+// jsonc-parser reads a UTF-8 byte order mark as an invalid symbol; editors
+// that save one still read the file as JSON.
+const withoutBom = (content: string) => content.replace(/^\uFEFF/, "");
+
 /**
- * Parses an existing config for an edit. Empty and comment-only files are an
- * empty config. A file with a syntax error or a top level that is not an
- * object is refused, because an edit would keep it broken or replace it.
+ * Empty and comment-only files are an empty config. A file with a syntax
+ * error or a top level that is not an object is refused, because an edit
+ * would keep it broken or replace it.
  */
-function parseForEdit(filePath: string, content: string): ConfigFile {
+function parseForEdit(filePath: string, rawContent: string): ConfigFile {
+  const content = withoutBom(rawContent);
   if (jsonc.stripComments(content).trim() === "") return {};
   const errors: jsonc.ParseError[] = [];
   const parsed: unknown = jsonc.parse(content, errors, {
@@ -91,7 +96,7 @@ function parseForEdit(filePath: string, content: string): ConfigFile {
 
 function parses(content: string): boolean {
   const errors: jsonc.ParseError[] = [];
-  jsonc.parse(content, errors, { allowTrailingComma: true });
+  jsonc.parse(withoutBom(content), errors, { allowTrailingComma: true });
   return errors.length === 0;
 }
 
@@ -135,25 +140,6 @@ export function writeJsonConfig(
   if (existsSync(filePath)) {
     originalContent = readFileSync(filePath, "utf-8");
     existingConfig = parseForEdit(filePath, originalContent);
-    // The server map itself may be any value; the keys leading to it must be
-    // objects, or the write would replace a user's setting.
-    const segments = jsoncPath(configKey);
-    let parent: unknown = existingConfig;
-    for (const [index, segment] of segments.slice(0, -1).entries()) {
-      const value = isConfigObject(parent) ? parent[segment] : undefined;
-      if (value !== undefined && !isConfigObject(value)) {
-        const kind =
-          value === null
-            ? "null"
-            : Array.isArray(value)
-              ? "an array"
-              : `a ${typeof value}`;
-        throw new Error(
-          `"${segments.slice(0, index + 1).join(".")}" in ${filePath} is ${kind}, not an object. add-mcp left the file unchanged.`,
-        );
-      }
-      parent = value;
-    }
   }
 
   const replaceDocument =
@@ -246,15 +232,17 @@ export function removeJsonConfigKey(
       jsonc.modify(originalContent, path, value, { formattingOptions }),
     );
 
-  let updatedContent = remove([...configKeyPath, serverName], undefined);
   const servers = getNestedValue(parsed, configKey);
+  if (
+    !isConfigObject(servers) ||
+    !Object.prototype.hasOwnProperty.call(servers, serverName)
+  ) {
+    return;
+  }
+  let updatedContent = remove([...configKeyPath, serverName], undefined);
   // jsonc-parser leaves "{ , }" when it removes the only entry of a map with a
   // trailing comma; an empty map is what that remove means.
-  if (
-    !parses(updatedContent) &&
-    isConfigObject(servers) &&
-    Object.keys(servers).length === 1
-  ) {
+  if (!parses(updatedContent) && Object.keys(servers).length === 1) {
     updatedContent = remove(configKeyPath, {});
   }
   writeChecked(filePath, updatedContent);

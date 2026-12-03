@@ -1009,6 +1009,29 @@ await test("cursor upsert refuses a config that is not valid JSON and leaves it"
   assert.strictEqual(readFileSync(path, "utf-8"), content);
 });
 
+await test("cursor upsert edits a config that starts with a byte order mark", () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(
+    dir,
+    '\uFEFF{\n  "mcpServers": {}\n} // mine\n',
+  );
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const content = readFileSync(path, "utf-8");
+  assert.ok(content.startsWith("\uFEFF"), "byte order mark dropped");
+  assert.ok(content.includes("// mine"), content);
+  assert.deepStrictEqual(readJsonc(path).mcpServers, {
+    neon: { url: "https://mcp.neon.tech/mcp" },
+  });
+});
+
 await test("cursor upsert refuses a config whose top level is not an object", () => {
   const dir = createTempDir();
   const content = '[{ "url": "https://keep.example.com/mcp" }] // mine\n';
