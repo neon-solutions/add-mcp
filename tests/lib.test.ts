@@ -266,7 +266,7 @@ await test("codex install works beside tables named after Object.prototype membe
     codex?.servers.map((server) => server.serverName),
     ["neon"],
   );
-  // SDK callers get ordinary objects, as they did before the TOML library change.
+  // SDK callers get ordinary objects.
   assert.strictEqual(
     Object.getPrototypeOf(codex?.servers[0]?.config),
     Object.prototype,
