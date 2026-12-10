@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
+import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
 const DEFAULT_API_BASE = "https://integrations.sh";
 const DEFAULT_OVERLAY_PATH = "registry.overlay.json";
@@ -10,6 +12,20 @@ const DEFAULT_OUT_PATH = "registry.json";
 const DEFAULT_CONCURRENCY = 12;
 const SERVER_SCHEMA =
   "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
+
+// Managed by the HTTP/MCP client transport; emitting them as required headers
+// causes `find` to write placeholder values that break the request.
+const PROTOCOL_HEADERS = new Set([
+  "accept",
+  "accept-encoding",
+  "connection",
+  "content-length",
+  "content-type",
+  "host",
+  "mcp-protocol-version",
+  "mcp-session-id",
+  "user-agent",
+]);
 
 function parseArgs(argv) {
   const options = {
@@ -139,6 +155,16 @@ function hasCredentialQuery(value) {
   return false;
 }
 
+function isDiscoveryUrl(value) {
+  const url = new URL(value);
+  const pathname = url.pathname.toLowerCase();
+  return pathname === "/.well-known" || pathname.startsWith("/.well-known/");
+}
+
+function isProtocolHeader(name) {
+  return PROTOCOL_HEADERS.has(name.trim().toLowerCase());
+}
+
 function reverseDomain(domain) {
   return domain
     .toLowerCase()
@@ -177,11 +203,19 @@ function titleFromSurface(surface, domain) {
 }
 
 function transportType(surface) {
-  const transports = Array.isArray(surface.transports)
-    ? surface.transports
-    : [];
-  if (transports.some((transport) => transport === "sse")) return "sse";
-  return "streamable-http";
+  if (!Array.isArray(surface.transports) || surface.transports.length === 0) {
+    return "streamable-http";
+  }
+  const transports = surface.transports
+    .filter((transport) => typeof transport === "string")
+    .map((transport) => transport.trim().toLowerCase())
+    .filter(Boolean);
+  if (transports.length === 0) return "streamable-http";
+  // Prefer Streamable HTTP when a surface advertises both: SSE endpoints often
+  // live on a separate path and return 405 on GET against the main URL.
+  if (transports.includes("streamable-http")) return "streamable-http";
+  if (transports.includes("sse")) return "sse";
+  return null;
 }
 
 function placeholdersFromUrl(url) {
@@ -219,15 +253,51 @@ function remoteVariables(surface) {
   return variables.size > 0 ? Object.fromEntries(variables) : undefined;
 }
 
+function httpHeadersForAuthEntry(entry, credentials) {
+  const headers = [];
+  for (const use of Array.isArray(entry?.use) ? entry.use : []) {
+    const mechanics = use?.mechanics;
+    if (
+      mechanics?.source !== "http" ||
+      (mechanics.in && mechanics.in !== "header") ||
+      typeof mechanics.headerName !== "string"
+    ) {
+      continue;
+    }
+    const headerName = mechanics.headerName.trim();
+    if (!headerName || isProtocolHeader(headerName)) continue;
+    const credential = credentials?.[use.id];
+    const label = credential?.label || use.id || headerName;
+    const scheme = mechanics.scheme ? `${mechanics.scheme} ` : "";
+    headers.push({
+      name: headerName,
+      description: `${label}. Use ${scheme}<token>.`,
+      isRequired: true,
+      isSecret: true,
+    });
+  }
+  return headers;
+}
+
 function authHeaders(surface, credentials) {
   const headers = new Map();
 
   for (const header of Array.isArray(surface.requiredHeaders)
     ? surface.requiredHeaders
     : []) {
-    if (!header?.name) continue;
-    headers.set(header.name, {
-      name: header.name,
+    if (typeof header?.name !== "string") continue;
+    const headerName = header.name.trim();
+    // Static headers have fixed values that add-mcp cannot prefill, and
+    // protocol headers belong to the MCP client transport.
+    if (
+      !headerName ||
+      header.source?.kind === "static" ||
+      isProtocolHeader(headerName)
+    ) {
+      continue;
+    }
+    headers.set(headerName.toLowerCase(), {
+      name: headerName,
       description: header.description,
       isRequired: true,
       isSecret: header.source?.kind === "env",
@@ -238,27 +308,28 @@ function authHeaders(surface, credentials) {
     return headers.size > 0 ? [...headers.values()] : undefined;
   }
 
-  for (const entry of Array.isArray(surface.auth.entries)
+  // `auth.entries` lists alternative auth paths. When any entry includes OAuth
+  // (`well-known`), skip HTTP auth headers so clients can run the OAuth flow
+  // without a placeholder header blocking it.
+  const entries = Array.isArray(surface.auth.entries)
     ? surface.auth.entries
-    : []) {
-    for (const use of Array.isArray(entry.use) ? entry.use : []) {
-      const mechanics = use?.mechanics;
-      if (
-        mechanics?.source !== "http" ||
-        (mechanics.in && mechanics.in !== "header") ||
-        !mechanics.headerName
-      ) {
-        continue;
-      }
-      const credential = credentials?.[use.id];
-      const label = credential?.label || use.id || mechanics.headerName;
-      const scheme = mechanics.scheme ? `${mechanics.scheme} ` : "";
-      headers.set(mechanics.headerName, {
-        name: mechanics.headerName,
-        description: `${label}. Use ${scheme}<token>.`,
-        isRequired: true,
-        isSecret: true,
-      });
+    : [];
+  const hasOAuthAlternative = entries.some(
+    (entry) =>
+      Array.isArray(entry?.use) &&
+      entry.use.some((use) => use?.mechanics?.source === "well-known"),
+  );
+
+  if (!hasOAuthAlternative) {
+    const candidateGroups = entries
+      .map((entry) => httpHeadersForAuthEntry(entry, credentials))
+      .filter((group) => group.length > 0);
+    const chosenGroup =
+      candidateGroups.find((group) =>
+        group.some((header) => header.name.toLowerCase() === "authorization"),
+      ) ?? candidateGroups[0];
+    for (const header of chosenGroup ?? []) {
+      headers.set(header.name.toLowerCase(), header);
     }
   }
 
@@ -266,25 +337,29 @@ function authHeaders(surface, credentials) {
 }
 
 function remoteForSurface(surface, credentials) {
-  if (!isValidHttpsUrl(surface.url) || hasCredentialQuery(surface.url)) {
+  if (
+    !isValidHttpsUrl(surface.url) ||
+    hasCredentialQuery(surface.url) ||
+    isDiscoveryUrl(surface.url)
+  ) {
     return null;
   }
+
+  const type = transportType(surface);
+  if (!type) return null;
 
   const variables = remoteVariables(surface);
   const headers = authHeaders(surface, credentials);
 
   return {
-    type: transportType(surface),
+    type,
     url: surface.url,
     ...(variables ? { variables } : {}),
     ...(headers ? { headers } : {}),
   };
 }
 
-function entryForSurface(doc, surface, installableCount, apiBase) {
-  const remote = remoteForSurface(surface, doc.credentials);
-  if (!remote) return null;
-
+function entryForSurface(doc, surface, installableCount, apiBase, remote) {
   const title = titleFromSurface(surface, doc.domain);
   const nameSuffix =
     installableCount === 1 ? "mcp" : slugify(surface.slug || surface.name);
@@ -310,6 +385,29 @@ function entryForSurface(doc, surface, installableCount, apiBase) {
       ],
       remotes: [remote],
     },
+  };
+}
+
+function entriesForDomain(doc, apiBase = DEFAULT_API_BASE) {
+  const remoteSurfaces = (doc?.surfaces || []).filter(
+    (surface) =>
+      surface?.type === "mcp" &&
+      typeof surface.url === "string" &&
+      surface.url.startsWith("https://"),
+  );
+  const installable = remoteSurfaces
+    .map((surface) => ({
+      surface,
+      remote: remoteForSurface(surface, doc.credentials),
+    }))
+    .filter(({ remote }) => remote !== null);
+
+  return {
+    entries: installable.map(({ surface, remote }) =>
+      entryForSurface(doc, surface, installable.length, apiBase, remote),
+    ),
+    remoteCount: remoteSurfaces.length,
+    filteredCount: remoteSurfaces.length - installable.length,
   };
 }
 
@@ -388,26 +486,21 @@ async function main() {
   ].slice(0, options.limit);
 
   let skipped = 0;
+  let filtered = 0;
   const generatedGroups = await mapConcurrent(
     domains,
     options.concurrency,
     async (domain) => {
       const doc = await fetchSurface(options.apiBase, domain);
-      const installable = (doc?.surfaces || []).filter(
-        (surface) =>
-          surface?.type === "mcp" &&
-          typeof surface.url === "string" &&
-          surface.url.startsWith("https://"),
+      const { entries, remoteCount, filteredCount } = entriesForDomain(
+        doc,
+        options.apiBase,
       );
-      if (installable.length === 0) {
+      filtered += filteredCount;
+      if (remoteCount === 0) {
         skipped++;
-        return [];
       }
-      return installable
-        .map((surface) =>
-          entryForSurface(doc, surface, installable.length, options.apiBase),
-        )
-        .filter(Boolean);
+      return entries;
     },
   );
 
@@ -419,11 +512,33 @@ async function main() {
   await writeFile(options.outPath, `${JSON.stringify(merged, null, 2)}\n`);
 
   console.log(
-    `Wrote ${merged.length} servers to ${options.outPath} (${domains.length} domains probed, ${skipped} without an MCP surface, ${generated.length} integrations.sh entries, ${overlay.length} overlay).`,
+    `Wrote ${merged.length} servers to ${options.outPath} (${domains.length} domains probed, ${skipped} without a remote MCP surface, ${filtered} filtered, ${generated.length} integrations.sh entries, ${overlay.length} overlay).`,
   );
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
-});
+function isMainModule() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const selfPath = fileURLToPath(import.meta.url);
+  if (path.resolve(entry) === selfPath) return true;
+  try {
+    return realpathSync(entry) === realpathSync(selfPath);
+  } catch {
+    return false;
+  }
+}
+
+export {
+  authHeaders,
+  entriesForDomain,
+  isDiscoveryUrl,
+  remoteForSurface,
+  transportType,
+};
+
+if (isMainModule()) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}
