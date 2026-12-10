@@ -308,18 +308,16 @@ function authHeaders(surface, credentials) {
     return headers.size > 0 ? [...headers.values()] : undefined;
   }
 
-  // `auth.entries` lists alternative auth paths; each entry's `use` array lists
-  // the credentials required together for that path. When any path uses OAuth
-  // (`well-known`), skip static auth headers so clients can run OAuth without
-  // a placeholder header blocking it.
+  // `auth.entries` lists alternative auth paths. When any entry includes OAuth
+  // (`well-known`), skip HTTP auth headers so clients can run the OAuth flow
+  // without a placeholder header blocking it.
   const entries = Array.isArray(surface.auth.entries)
     ? surface.auth.entries
     : [];
   const hasOAuthAlternative = entries.some(
     (entry) =>
       Array.isArray(entry?.use) &&
-      entry.use.length > 0 &&
-      entry.use.every((use) => use?.mechanics?.source === "well-known"),
+      entry.use.some((use) => use?.mechanics?.source === "well-known"),
   );
 
   if (!hasOAuthAlternative) {
@@ -362,9 +360,6 @@ function remoteForSurface(surface, credentials) {
 }
 
 function entryForSurface(doc, surface, installableCount, apiBase, remote) {
-  const resolvedRemote = remote ?? remoteForSurface(surface, doc.credentials);
-  if (!resolvedRemote) return null;
-
   const title = titleFromSurface(surface, doc.domain);
   const nameSuffix =
     installableCount === 1 ? "mcp" : slugify(surface.slug || surface.name);
@@ -388,7 +383,7 @@ function entryForSurface(doc, surface, installableCount, apiBase, remote) {
           src: `${apiBase}/logo/${encodeURIComponent(doc.domain)}`,
         },
       ],
-      remotes: [resolvedRemote],
+      remotes: [remote],
     },
   };
 }

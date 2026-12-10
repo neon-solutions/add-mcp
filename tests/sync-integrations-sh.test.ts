@@ -238,7 +238,7 @@ test("com.context7/context7 omits Authorization when OAuth well-known is an alte
   assert.strictEqual(plan?.headers, undefined);
 });
 
-test("authHeaders keeps Authorization when well-known and HTTP header are combined in the same auth entry", () => {
+test("authHeaders omits Authorization when well-known OAuth and HTTP header appear in the same auth entry", () => {
   const headers = authHeaders(
     {
       auth: {
@@ -265,14 +265,7 @@ test("authHeaders keeps Authorization when well-known and HTTP header are combin
     { apiKey: { label: "API Key" } },
   );
 
-  assert.deepStrictEqual(headers, [
-    {
-      name: "Authorization",
-      description: "API Key. Use Bearer <token>.",
-      isRequired: true,
-      isSecret: true,
-    },
-  ]);
+  assert.strictEqual(headers, undefined);
 });
 
 test("authHeaders picks one alternative when multiple HTTP-header auth entries exist and keeps multi-header single entries", () => {
