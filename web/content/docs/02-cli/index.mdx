@@ -30,7 +30,7 @@ These flags work on every install-capable command:
 
 Use `--help` for help; `-h` means `--header` on the install command.
 
-All remaining transport-compatible agents share one install scope. After any incompatible agents are skipped with `--all`, a selection containing any global-only agent uses global scope for everyone; otherwise interactive mode asks, and `-y` defaults to project scope. `-g` always forces global. `--all` selects all agents unless explicit `-a` selections are supplied, skips incompatible transports, and does not imply `--yes`. Selecting all agents results in global scope because global-only agents are included.
+All remaining transport-compatible agents share one install scope. After any incompatible agents are skipped, a selection containing any global-only agent uses global scope for everyone; otherwise interactive mode asks, and `-y` defaults to project scope. `-g` always forces global. `--all` selects all agents unless explicit `-a` selections are supplied, skips incompatible transports, and does not imply `--yes`. `-y` without `-a` also skips agents that can't take the transport; agents you name with `-a` or select in the prompt fail the install before anything is written. Selecting all agents results in global scope because global-only agents are included.
 
 ## Smart detection
 
@@ -38,4 +38,4 @@ The CLI automatically detects agents based on your environment:
 
 - **Project mode (default)** — detects project-level config files (`.cursor/`, `.vscode/`, `.mcp.json`, ...) and preselects the detected agents.
 - **Global mode (`-g`)** — detects all globally-installed agents (including Claude Desktop, Codex, Zed) and preselects them.
-- **No agents detected** — interactive mode defaults to your last selection; with `--yes`, selects all project-capable agents (project mode) or all global-capable agents (global mode). The global fallback includes Claude Desktop, so a remote install fails before writing unless you explicitly target compatible agents or pass `--all` to skip unsupported transports.
+- **No agents detected** — interactive mode defaults to your last selection; with `--yes`, selects all project-capable agents (project mode) or all global-capable agents (global mode). The global fallback includes Claude Desktop, so a remote install with `--yes` skips it with a warning and installs to the other agents.

@@ -53,7 +53,7 @@ Verified against add-mcp **2.6.1** on **2026-11-16**: [agent configuration sourc
 
 ## Transports
 
-All listed agents accept stdio, HTTP, and SSE installs through add-mcp **except Claude Desktop**, whose config file supports stdio only. Add Claude Desktop remote servers through **Settings → Connectors** in the app instead. A remote CLI install that selects Claude Desktop fails unless `--all` is set, in which case it is skipped with a warning.
+All listed agents accept stdio, HTTP, and SSE installs through add-mcp **except Claude Desktop**, whose config file supports stdio only. Add Claude Desktop remote servers through **Settings → Connectors** in the app instead. A remote CLI install skips Claude Desktop with a warning when `--all` or `--yes` picks the agents, and fails before writing when you name it with `-a claude-desktop` or select it in the prompt. `upsertServer` and `installServer` return `success: false` for it, and `add-mcp sync` lists it under skipped.
 
 ## Aliases
 
