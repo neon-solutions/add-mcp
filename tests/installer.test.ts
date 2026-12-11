@@ -925,6 +925,11 @@ test("installServerForAgent - OpenClaw keeps a new openclaw.json private and lea
   assert.ok(install({ OPENCLAW_HOME: openClawHome }).success);
   const stateDir = join(openClawHome, ".openclaw");
   assert.strictEqual(statSync(stateDir).mode & 0o777, 0o700);
+
+  const nested = createTempDir();
+  assert.ok(install({ OPENCLAW_STATE_DIR: join(nested, "a", "b") }).success);
+  assert.strictEqual(statSync(join(nested, "a")).mode & 0o777, 0o700);
+  assert.strictEqual(statSync(join(nested, "a", "b")).mode & 0o777, 0o700);
   assert.strictEqual(
     statSync(join(stateDir, "openclaw.json")).mode & 0o777,
     0o600,
