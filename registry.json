@@ -10623,6 +10623,22 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.getfloo/mcp",
+      "title": "Floo",
+      "description": "Floo - build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP. Sign in with OAuth in the agent after install, or use a Floo API key as a Bearer token.",
+      "version": "1.0.0",
+      "websiteUrl": "https://getfloo.com/docs/guides/mcp",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://api.getfloo.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.flusterduck/mcp",
       "title": "Flusterduck",
       "description": "Flusterduck monitors website behavior to detect user friction, score confusing pages, cluster issues, and verify whether deploys fix those problems. It focuses on behavioral signals rather than session replay or personal data collection.",
