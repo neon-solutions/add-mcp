@@ -11,8 +11,9 @@ Laws:
   and returns `removed: true` on the first remove and `removed: false` on the
   second.
 - A2, GitHub Copilot CLI preserves bare-root and `mcpServers` project config
-  layouts without losing existing server configs and rewrites JSONC to strict
-  JSON.
+  layouts (including UTF-8 BOM-prefixed and comment-only files) without losing
+  existing server configs, rewrites JSONC to strict JSON without BOM, and
+  refuses malformed `.mcp.json` such as a lone `}` without changing bytes.
 - A3, Claude Code `autoApproveTools` merges permissions into
   `.claude/settings.local.json` idempotently while keeping unrelated settings,
   and refuses malformed or non-object settings without touching either file.
@@ -27,11 +28,15 @@ Laws:
   creating directories or editing files, rejecting unsupported remote
   transports on stdio-only `claude-desktop` while leaving existing configs
   byte-identical and allowing supported `stdio` installs.
+- A7, `readJsonConfig`, `parseJsonConfig`, and `removeJsonConfigKey` accept
+  UTF-8 BOM, empty, comment-only, and trailing-comma JSONC configs, refuse
+  syntax errors (including unclosed block comments) with error code and
+  1-based line/column and non-object roots without modifying bytes, and strip
+  every copy of a duplicate server key on `removeServer` while preserving
+  siblings.
 
-Limits. Excludes known bugs tracked in GitHub issues:
-- #158: UTF-8 BOM and `}` on Copilot CLI.
-`fx` rejects literal `Authorization` headers by design, so non-Authorization
-headers are generated for remote header checks.
+Limits. `fx` rejects literal `Authorization` headers by design, so
+non-Authorization headers are generated for remote header checks.
 */
 
 import "./home-sandbox.mjs";
@@ -211,7 +216,7 @@ oracleProperty({
     authority:
       "README.md agent table and web/content/docs/03-sdk/01-reference.mdx SDK contract across all supported agents.",
     limits:
-      "Uses project scope for project-capable agents and global scope for global-only agents. Excludes literal Authorization headers (rejected by fx by design) and known issue #158.",
+      "Uses project scope for project-capable agents and global scope for global-only agents. Excludes literal Authorization headers (rejected by fx by design).",
   },
   histories: {
     arbitrary: rtArbitrary,
@@ -390,38 +395,49 @@ oracleProperty({
   ],
 });
 
-// A2: Copilot CLI bare-root layout preservation & strict JSON rewrite
+// A2: Copilot CLI bare-root layout preservation, UTF-8 BOM, empty comments, and malformed refusal
+type CopilotInputKind = "valid" | "comment-only" | "lone-close-brace";
+
 interface CopilotHistory {
+  readonly kind: CopilotInputKind;
   readonly bareRoot: boolean;
   readonly hasComment: boolean;
+  readonly withBom: boolean;
   readonly newName: string;
 }
 
 const COPILOT_STATES = {
   bareRoot: "bare root server map layout preserved",
   commented: "JSONC comments stripped to strict JSON",
+  bomStripped: "UTF-8 BOM accepted and rewritten as strict JSON without BOM",
+  commentOnly:
+    "comment-only .mcp.json treated as empty and overwritten cleanly",
+  loneBraceRefused: "lone closing brace refused without modifying bytes",
 } as const;
 
 oracleProperty({
-  id: "A2 Copilot CLI preserves root layout and produces strict JSON",
+  id: "A2 Copilot CLI preserves root layout, strips BOM/comments to strict JSON, and refuses lone }",
   owns: [
     "src/installer.ts#rewriteCopilotCliConfig",
     "src/formats/json.ts#rewriteJsoncAsJson",
+    "src/agents.ts#parseCopilotProjectFile",
   ],
   law: {
     statement:
-      "When writing a GitHub Copilot CLI project config (.mcp.json) that starts with a bare root server map or mcpServers map (with or without JSONC comments), upsertServer preserves the existing layout (bare-root stays bare-root without creating mcpServers) and existing server configs, and rewriteCopilotCliConfig leaves strict JSON parseable by JSON.parse.",
+      "When writing a GitHub Copilot CLI project config (.mcp.json) that starts with a bare root server map, mcpServers map, or comment-only empty file (with or without JSONC comments or a UTF-8 BOM), upsertServer preserves the existing layout and server configs and leaves strict JSON without BOM parseable by JSON.parse; malformed input such as a lone closing brace is refused without modifying bytes and reported as an error by listInstalledServers.",
     authority:
-      "tests/lib.test.ts GitHub Copilot CLI bare-root tests and src/installer.ts#rewriteCopilotCliConfig.",
-    limits: "Valid JSON/JSONC without UTF-8 BOM (see issue #158).",
+      "tests/lib.test.ts GitHub Copilot CLI tests, src/agents.ts#parseCopilotProjectFile, and src/installer.ts#rewriteCopilotCliConfig (issue #158).",
+    limits: "Project scope (.mcp.json) only.",
   },
   histories: {
     arbitrary: fc.record<CopilotHistory>({
+      kind: fc.constantFrom("valid", "comment-only", "lone-close-brace"),
       bareRoot: fc.boolean(),
       hasComment: fc.boolean(),
+      withBom: fc.boolean(),
       newName: fc.constantFrom("neon", "github", "stripe"),
     }),
-    runs: 12,
+    runs: 18,
     fixedSeeds: [20261210],
     bases: 1,
     states: Object.values(COPILOT_STATES),
@@ -430,30 +446,123 @@ oracleProperty({
       {
         name: "bare root map with JSONC comment",
         enters: [COPILOT_STATES.bareRoot, COPILOT_STATES.commented],
-        build: () => ({ bareRoot: true, hasComment: true, newName: "neon" }),
+        build: () => ({
+          kind: "valid",
+          bareRoot: true,
+          hasComment: true,
+          withBom: false,
+          newName: "neon",
+        }),
+      },
+      {
+        name: "UTF-8 BOM bare root map rewritten without BOM",
+        enters: [COPILOT_STATES.bareRoot, COPILOT_STATES.bomStripped],
+        build: () => ({
+          kind: "valid",
+          bareRoot: true,
+          hasComment: false,
+          withBom: true,
+          newName: "github",
+        }),
+      },
+      {
+        name: "comment-only .mcp.json treated as empty",
+        enters: [COPILOT_STATES.commentOnly],
+        build: () => ({
+          kind: "comment-only",
+          bareRoot: false,
+          hasComment: true,
+          withBom: false,
+          newName: "stripe",
+        }),
+      },
+      {
+        name: "UTF-8 BOM comment-only .mcp.json treated as empty and rewritten without BOM",
+        enters: [COPILOT_STATES.commentOnly],
+        build: () => ({
+          kind: "comment-only",
+          bareRoot: false,
+          hasComment: false,
+          withBom: true,
+          newName: "neon",
+        }),
+      },
+      {
+        name: "lone closing brace refused",
+        enters: [COPILOT_STATES.loneBraceRefused],
+        build: () => ({
+          kind: "lone-close-brace",
+          bareRoot: false,
+          hasComment: false,
+          withBom: false,
+          newName: "neon",
+        }),
       },
     ],
   },
   resolve: (h) => h,
-  model: (h) => ({
-    bareRootPreserved: h.bareRoot,
-    servers: [
-      ["existing", "https://existing.example/mcp"],
-      [h.newName, "https://new.example/mcp"],
-    ].sort(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0)),
-  }),
+  model: (h) => {
+    if (h.kind === "lone-close-brace") {
+      return {
+        success: false,
+        strictJsonOk: false,
+        hasBomAfter: h.withBom,
+        bytesUnchanged: true,
+        listHasError: true,
+        bareRootPreserved: false,
+        servers: [] as (readonly [string, string])[],
+        listedServers: [] as (readonly [string, string])[],
+      };
+    }
+    if (h.kind === "comment-only") {
+      const onlyNew = [[h.newName, "https://new.example/mcp"] as const];
+      return {
+        success: true,
+        strictJsonOk: true,
+        hasBomAfter: false,
+        bytesUnchanged: false,
+        listHasError: false,
+        bareRootPreserved: false,
+        servers: onlyNew,
+        listedServers: onlyNew,
+      };
+    }
+    const both = [
+      ["existing", "https://existing.example/mcp"] as const,
+      [h.newName, "https://new.example/mcp"] as const,
+    ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return {
+      success: true,
+      strictJsonOk: true,
+      hasBomAfter: false,
+      bytesUnchanged: false,
+      listHasError: false,
+      bareRootPreserved: h.bareRoot,
+      servers: both,
+      listedServers: both,
+    };
+  },
   reached: (h) => [
-    ...(h.bareRoot ? [COPILOT_STATES.bareRoot] : []),
-    ...(h.hasComment ? [COPILOT_STATES.commented] : []),
+    ...(h.kind === "valid" && h.bareRoot ? [COPILOT_STATES.bareRoot] : []),
+    ...(h.kind === "valid" && h.hasComment ? [COPILOT_STATES.commented] : []),
+    ...(h.kind === "valid" && h.withBom ? [COPILOT_STATES.bomStripped] : []),
+    ...(h.kind === "comment-only" ? [COPILOT_STATES.commentOnly] : []),
+    ...(h.kind === "lone-close-brace" ? [COPILOT_STATES.loneBraceRefused] : []),
   ],
   driver: async (plan, observe) => {
     const cwd = mkdtempSync(join(tmpdir(), "add-mcp-copilot-oracle-"));
     try {
       const mcpPath = join(cwd, ".mcp.json");
+      const bom = plan.withBom ? "\uFEFF" : "";
       const comment = plan.hasComment ? "// copilot comment\n" : "";
-      const body = plan.bareRoot
-        ? `${comment}{\n  "existing": { "type": "http", "url": "https://existing.example/mcp" }\n}\n`
-        : `${comment}{\n  "mcpServers": {\n    "existing": { "type": "http", "url": "https://existing.example/mcp" }\n  }\n}\n`;
+      const body =
+        plan.kind === "lone-close-brace"
+          ? `${bom}}`
+          : plan.kind === "comment-only"
+            ? `${bom}// only comments\n`
+            : plan.bareRoot
+              ? `${bom}${comment}{\n  "existing": { "type": "http", "url": "https://existing.example/mcp" }\n}\n`
+              : `${bom}${comment}{\n  "mcpServers": {\n    "existing": { "type": "http", "url": "https://existing.example/mcp" }\n  }\n}\n`;
       writeFileSync(mcpPath, body);
 
       const res = upsertServer(
@@ -464,6 +573,8 @@ oracleProperty({
       );
 
       const raw = readFileSync(mcpPath, "utf-8");
+      const hasBomAfter = raw.startsWith("\uFEFF");
+      const bytesUnchanged = raw === body;
       let strictJsonOk = false;
       let written: Record<string, unknown> | undefined;
       try {
@@ -498,6 +609,9 @@ oracleProperty({
       observe("copilot", {
         success: res.success,
         strictJsonOk,
+        hasBomAfter,
+        bytesUnchanged,
+        listHasError: Boolean(listed[0]?.error),
         bareRootPreserved,
         servers,
         listedServers,
@@ -514,14 +628,8 @@ oracleProperty({
         "copilot strict json",
         "A2 Copilot CLI layout preservation and strict JSON",
         actual,
-        {
-          success: true,
-          strictJsonOk: true,
-          bareRootPreserved: expected.bareRootPreserved,
-          servers: expected.servers,
-          listedServers: expected.servers,
-        },
-        "Copilot CLI config lost existing server/layout or is not strict JSON",
+        expected,
+        "Copilot CLI config lost existing server/layout, failed BOM handling, or accepted lone }",
       ) ?? pass
     );
   },
@@ -558,6 +666,25 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   bareRootPreserved: false,
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "lone closing brace accepted as empty",
+      law: "A2 Copilot CLI layout preservation and strict JSON",
+      history: { constructed: "lone closing brace refused" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "copilot"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  success: true,
+                  bytesUnchanged: false,
+                  listHasError: false,
                 },
               }
             : o,
@@ -1461,6 +1588,321 @@ oracleProperty({
                   returnedError: null,
                   fileExistsAfter: true,
                   installedServerPresent: true,
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+// A7: JSON/JSONC read refusal (syntax errors with code + line/col, non-object root),
+// empty/comment-only/BOM+trailing-comma reads, and duplicate-key remove.
+type A7Case =
+  | "syntax-error"
+  | "unclosed-comment"
+  | "non-object-root"
+  | "empty"
+  | "comment-only"
+  | "bom-trailing-comma"
+  | "duplicate-key-remove";
+
+interface A7History {
+  readonly kind: A7Case;
+  readonly duplicateName: string;
+}
+
+const A7_STATES = {
+  syntaxError: "syntax error reports parse code and 1-based line/column",
+  unclosedComment: "unclosed block comment refused with UnexpectedEndOfComment",
+  nonObjectRoot: "non-object JSON root refused without modifying bytes",
+  emptyOrCommentOnly: "empty and comment-only JSONC files list cleanly",
+  bomTrailingComma: "BOM and trailing-comma JSONC file lists cleanly",
+  duplicateKeyRemoved:
+    "duplicate server key removes every copy while keeping sibling",
+} as const;
+
+oracleProperty({
+  id: "A7 JSON/JSONC reads report syntax errors with location and removes strip duplicate server keys",
+  owns: [
+    "src/formats/json.ts#readJsonConfig",
+    "src/formats/json.ts#parseJsonConfig",
+    "src/formats/json.ts#removeJsonConfigKey",
+  ],
+  law: {
+    statement:
+      "JSON/JSONC config reads accept empty, comment-only, and UTF-8 BOM + trailing-comma files; refuse syntax errors (including unclosed block comments) with the jsonc error code and 1-based line/column and non-object roots without modifying bytes; and removeServer removes every copy of a duplicate server key while preserving sibling servers.",
+    authority: "tests/lib.test.ts and src/formats/json.ts (issue #158).",
+    limits: "Cursor project config (.cursor/mcp.json).",
+  },
+  histories: {
+    arbitrary: fc.record<A7History>({
+      kind: fc.constantFrom(
+        "syntax-error",
+        "unclosed-comment",
+        "non-object-root",
+        "empty",
+        "comment-only",
+        "bom-trailing-comma",
+        "duplicate-key-remove",
+      ),
+      duplicateName: fc.constantFrom("dup", "neon", "repeat"),
+    }),
+    runs: 21,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(A7_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "syntax error reports ValueExpected at line 4, column 3",
+        enters: [A7_STATES.syntaxError],
+        build: () => ({ kind: "syntax-error", duplicateName: "dup" }),
+      },
+      {
+        name: "unclosed block comment reports UnexpectedEndOfComment at line 1, column 1",
+        enters: [A7_STATES.unclosedComment],
+        build: () => ({ kind: "unclosed-comment", duplicateName: "dup" }),
+      },
+      {
+        name: "non-object root refused on list and remove",
+        enters: [A7_STATES.nonObjectRoot],
+        build: () => ({ kind: "non-object-root", duplicateName: "dup" }),
+      },
+      {
+        name: "empty JSON file lists cleanly",
+        enters: [A7_STATES.emptyOrCommentOnly],
+        build: () => ({ kind: "empty", duplicateName: "dup" }),
+      },
+      {
+        name: "comment-only JSONC file lists cleanly",
+        enters: [A7_STATES.emptyOrCommentOnly],
+        build: () => ({ kind: "comment-only", duplicateName: "dup" }),
+      },
+      {
+        name: "BOM and trailing comma JSONC file lists cleanly",
+        enters: [A7_STATES.bomTrailingComma],
+        build: () => ({ kind: "bom-trailing-comma", duplicateName: "dup" }),
+      },
+      {
+        name: "duplicate server key removes every copy while keeping sibling",
+        enters: [A7_STATES.duplicateKeyRemoved],
+        build: () => ({ kind: "duplicate-key-remove", duplicateName: "dup" }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => {
+    switch (h.kind) {
+      case "syntax-error":
+        return {
+          listErrorMatches: true,
+          removeSuccess: false,
+          removed: false,
+          removeErrorMatches: true,
+          bytesUnchanged: true,
+          listedAfter: [] as (readonly [string, string])[],
+          dupStillInRaw: false,
+        };
+      case "unclosed-comment":
+        return {
+          listErrorMatches: true,
+          removeSuccess: false,
+          removed: false,
+          removeErrorMatches: true,
+          bytesUnchanged: true,
+          listedAfter: [] as (readonly [string, string])[],
+          dupStillInRaw: false,
+        };
+      case "non-object-root":
+        return {
+          listErrorMatches: true,
+          removeSuccess: false,
+          removed: false,
+          removeErrorMatches: true,
+          bytesUnchanged: true,
+          listedAfter: [] as (readonly [string, string])[],
+          dupStillInRaw: false,
+        };
+      case "empty":
+      case "comment-only":
+        return {
+          listErrorMatches: false,
+          removeSuccess: true,
+          removed: false,
+          removeErrorMatches: false,
+          bytesUnchanged: true,
+          listedAfter: [] as (readonly [string, string])[],
+          dupStillInRaw: false,
+        };
+      case "bom-trailing-comma":
+        return {
+          listErrorMatches: false,
+          removeSuccess: true,
+          removed: false,
+          removeErrorMatches: false,
+          bytesUnchanged: true,
+          listedAfter: [["keep", "https://keep.example/mcp"] as const],
+          dupStillInRaw: false,
+        };
+      case "duplicate-key-remove":
+        return {
+          listErrorMatches: false,
+          removeSuccess: true,
+          removed: true,
+          removeErrorMatches: false,
+          bytesUnchanged: false,
+          listedAfter: [["keep", "https://keep.example/mcp"] as const],
+          dupStillInRaw: false,
+        };
+    }
+  },
+  reached: (h) => {
+    switch (h.kind) {
+      case "syntax-error":
+        return [A7_STATES.syntaxError];
+      case "unclosed-comment":
+        return [A7_STATES.unclosedComment];
+      case "non-object-root":
+        return [A7_STATES.nonObjectRoot];
+      case "empty":
+      case "comment-only":
+        return [A7_STATES.emptyOrCommentOnly];
+      case "bom-trailing-comma":
+        return [A7_STATES.bomTrailingComma];
+      case "duplicate-key-remove":
+        return [A7_STATES.duplicateKeyRemoved];
+    }
+  },
+  driver: async (plan, observe) => {
+    const cwd = mkdtempSync(join(tmpdir(), "add-mcp-json-a7-"));
+    try {
+      const configPath = join(cwd, ".cursor", "mcp.json");
+      mkdirSync(dirname(configPath), { recursive: true });
+      const content =
+        plan.kind === "syntax-error"
+          ? '{\n  "mcpServers": {\n    "broken": \n  }\n}\n'
+          : plan.kind === "unclosed-comment"
+            ? "/* unclosed"
+            : plan.kind === "non-object-root"
+              ? "[1, 2]\n"
+              : plan.kind === "empty"
+                ? ""
+                : plan.kind === "comment-only"
+                  ? "// just a comment\n"
+                  : plan.kind === "bom-trailing-comma"
+                    ? '\uFEFF{\n  "mcpServers": {\n    "keep": { "url": "https://keep.example/mcp" },\n  },\n}\n'
+                    : `{\n  "mcpServers": {\n    "${plan.duplicateName}": { "url": "https://first.example/mcp" },\n    "keep": { "url": "https://keep.example/mcp" },\n    "${plan.duplicateName}": { "url": "https://second.example/mcp" }\n  }\n}\n`;
+      writeFileSync(configPath, content);
+
+      const expectedFragment =
+        plan.kind === "syntax-error"
+          ? "ValueExpected at line 4, column 3"
+          : plan.kind === "unclosed-comment"
+            ? "UnexpectedEndOfComment at line 1, column 1"
+            : plan.kind === "non-object-root"
+              ? "does not hold a JSON object at the top level"
+              : "";
+
+      const listedBefore = await listInstalledServers({
+        agents: ["cursor"],
+        cwd,
+      });
+      const listError = listedBefore[0]?.error ?? "";
+      const listErrorMatches =
+        expectedFragment !== ""
+          ? listError.includes(configPath) &&
+            listError.includes(expectedFragment)
+          : Boolean(listError);
+
+      const rm = removeServer("cursor", plan.duplicateName, {
+        local: true,
+        cwd,
+      });
+      const rmError = rm.error ?? "";
+      const removeErrorMatches =
+        expectedFragment !== ""
+          ? rmError.includes(configPath) && rmError.includes(expectedFragment)
+          : Boolean(rmError);
+
+      const rawAfter = readFileSync(configPath, "utf-8");
+      const listedAfterRes = await listInstalledServers({
+        agents: ["cursor"],
+        cwd,
+      });
+      const listedAfter = (listedAfterRes[0]?.servers ?? [])
+        .map(
+          (s) =>
+            [
+              s.serverName,
+              String((s.config as Record<string, unknown>)?.url ?? ""),
+            ] as const,
+        )
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+      observe("a7", {
+        listErrorMatches,
+        removeSuccess: rm.success,
+        removed: rm.removed,
+        removeErrorMatches,
+        bytesUnchanged: rawAfter === content,
+        listedAfter,
+        dupStillInRaw:
+          plan.kind === "duplicate-key-remove" &&
+          rawAfter.includes(`"${plan.duplicateName}"`),
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "a7")?.value;
+    return (
+      differs(
+        "json config read/remove",
+        "A7 JSON/JSONC read refusal and duplicate-key remove",
+        actual,
+        expected,
+        "JSON/JSONC read or duplicate-key remove disagreed with model",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "syntax error silently returns empty server list",
+      law: "A7 JSON/JSONC read refusal and duplicate-key remove",
+      history: {
+        constructed: "syntax error reports ValueExpected at line 4, column 3",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "a7"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  listErrorMatches: false,
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "duplicate-key remove leaves one copy behind",
+      law: "A7 JSON/JSONC read refusal and duplicate-key remove",
+      history: {
+        constructed:
+          "duplicate server key removes every copy while keeping sibling",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "a7"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  dupStillInRaw: true,
                 },
               }
             : o,

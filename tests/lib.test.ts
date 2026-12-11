@@ -1818,6 +1818,36 @@ await test("cursor list reads empty, comment-only, and byte order mark configs",
   }
 });
 
+await test("cursor upsert and remove keep a leading UTF-8 BOM at offset 0 on empty and comment-only files", async () => {
+  for (const initial of ["\uFEFF", "\uFEFF// nothing yet\n"]) {
+    const dir = createTempDir();
+    const path = writeCursorConfig(dir, initial);
+    const added = upsertServer(
+      "cursor",
+      "neon",
+      remote("https://neon.example.com/mcp"),
+      { local: true, cwd: dir },
+    );
+    assert.ok(added.success, added.error);
+    const afterAdd = readFileSync(path, "utf-8");
+    assert.ok(afterAdd.startsWith("\uFEFF"), "leading BOM dropped on upsert");
+    assert.ok(!afterAdd.slice(1).includes("\uFEFF"), "BOM displaced into body");
+
+    const removed = removeServer("cursor", "neon", { local: true, cwd: dir });
+    assert.ok(removed.success, removed.error);
+    assert.strictEqual(removed.removed, true);
+    const afterRemove = readFileSync(path, "utf-8");
+    assert.ok(
+      afterRemove.startsWith("\uFEFF"),
+      "leading BOM dropped on remove",
+    );
+    assert.ok(
+      !afterRemove.slice(1).includes("\uFEFF"),
+      "BOM displaced on remove",
+    );
+  }
+});
+
 await test("cursor remove deletes every copy of a repeated server name", async () => {
   const dir = createTempDir();
   const path = writeCursorConfig(

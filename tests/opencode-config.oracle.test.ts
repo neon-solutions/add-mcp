@@ -15,9 +15,11 @@ Laws:
 - O3, malformed JSONC is refused without changing bytes. On invalid JSONC in
   `opencode.jsonc`, `upsertServer` and `removeServer` return `{ success: false }`
   leaving the file byte-identical, and `listInstalledServers` reports `error`.
+- O4, UTF-8 BOM-prefixed OpenCode configs round-trip cleanly and `removeServer`
+  leaves non-server settings inside `mcp.servers` untouched (even when a legacy
+  `mcp.<name>` entry shares the name).
 
-Limits. Excludes UTF-8 BOM handling and deleting non-server keys inside
-`mcp.servers` (tracked in GitHub issue #158). Project configs only.
+Limits. Project configs only.
 */
 
 import "./home-sandbox.mjs";
@@ -467,8 +469,7 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
 
 const RUNS = { runs: 18, fixedSeeds: [20261210], bases: 1 } as const;
 const TIMEOUT = 30_000;
-const LIMITS =
-  "Excludes UTF-8 BOM handling and non-server keys inside mcp.servers (tracked in issue #158). Project installs only.";
+const LIMITS = "Project installs only.";
 
 oracleProperty({
   id: "O1 OpenCode preserves V1/V2 layout, unrelated keys, and JSONC comments",
@@ -859,6 +860,193 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   listHasError: false,
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+// O4: UTF-8 BOM and non-server keys inside mcp.servers
+type O4Mode =
+  | "bom-roundtrip"
+  | "non-server-setting"
+  | "non-server-shadowing-legacy";
+
+interface O4History {
+  readonly mode: O4Mode;
+  readonly keyName: string;
+}
+
+const O4_STATES = {
+  bomRoundtrip: "UTF-8 BOM opencode.jsonc round-trips through upsert and list",
+  nonServerProtected:
+    "removeServer leaves non-server setting under mcp.servers untouched",
+  shadowedLegacyProtected:
+    "removeServer leaves non-server setting and shadowed legacy entry untouched",
+} as const;
+
+oracleProperty({
+  id: "O4 OpenCode reads UTF-8 BOM configs and never removes non-server settings under mcp.servers",
+  owns: [
+    "src/opencode-config.ts#parseOpenCodeJsonc",
+    "src/opencode-config.ts#removeOpenCodeServer",
+    "src/opencode-config.ts#listOpenCodeServers",
+  ],
+  law: {
+    statement:
+      "OpenCode configs starting with a UTF-8 BOM upsert and list with no error, and removeServer leaves any non-server key under mcp.servers (such as a string setting) untouched with removed: false even if a legacy mcp.<name> server shares the key.",
+    authority: "tests/lib.test.ts and src/opencode-config.ts (issue #158).",
+    limits: LIMITS,
+  },
+  histories: {
+    arbitrary: fc.record<O4History>({
+      mode: fc.constantFrom(
+        "bom-roundtrip",
+        "non-server-setting",
+        "non-server-shadowing-legacy",
+      ),
+      keyName: fc.constantFrom("note", "label", "meta"),
+    }),
+    runs: 12,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(O4_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "UTF-8 BOM opencode.jsonc upserts and lists cleanly",
+        enters: [O4_STATES.bomRoundtrip],
+        build: () => ({ mode: "bom-roundtrip", keyName: "note" }),
+      },
+      {
+        name: "removeServer leaves non-server setting under mcp.servers untouched",
+        enters: [O4_STATES.nonServerProtected],
+        build: () => ({ mode: "non-server-setting", keyName: "note" }),
+      },
+      {
+        name: "removeServer leaves non-server setting shadowing legacy entry untouched",
+        enters: [O4_STATES.shadowedLegacyProtected],
+        build: () => ({
+          mode: "non-server-shadowing-legacy",
+          keyName: "note",
+        }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) =>
+    h.mode === "bom-roundtrip"
+      ? {
+          ok: true,
+          listHasError: false,
+          listedNames: ["added", "keep"],
+          removed: true,
+          bytesUnchanged: false,
+        }
+      : {
+          ok: true,
+          listHasError: false,
+          listedNames: ["keep"],
+          removed: false,
+          bytesUnchanged: true,
+        },
+  reached: (h) => [
+    h.mode === "bom-roundtrip"
+      ? O4_STATES.bomRoundtrip
+      : h.mode === "non-server-setting"
+        ? O4_STATES.nonServerProtected
+        : O4_STATES.shadowedLegacyProtected,
+  ],
+  driver: async (plan, observe) => {
+    const cwd = mkdtempSync(join(tmpdir(), "add-mcp-oc-o4-"));
+    try {
+      const path = join(cwd, "opencode.jsonc");
+      if (plan.mode === "bom-roundtrip") {
+        writeFileSync(
+          path,
+          '\uFEFF{\n  "mcp": {\n    "keep": { "type": "remote", "url": "https://keep.example/mcp" }\n  }\n}\n',
+        );
+        const up = upsertServer(
+          "opencode",
+          "added",
+          { type: "http", url: "https://added.example/mcp" },
+          { local: true, cwd },
+        );
+        const listed = await listInstalledServers({
+          agents: ["opencode"],
+          cwd,
+        });
+        const rm = removeServer("opencode", "added", { local: true, cwd });
+        observe("o4", {
+          ok: up.success && rm.success,
+          listHasError: Boolean(listed[0]?.error),
+          listedNames: (listed[0]?.servers ?? [])
+            .map((s) => s.serverName)
+            .sort(),
+          removed: rm.removed,
+          bytesUnchanged: false,
+        });
+      } else {
+        const legacyLine =
+          plan.mode === "non-server-shadowing-legacy"
+            ? `    "${plan.keyName}": { "type": "remote", "url": "https://legacy.example/mcp" },\n`
+            : "";
+        const content = `{\n  "mcp": {\n${legacyLine}    "servers": {\n      "${plan.keyName}": "hello",\n      "keep": { "type": "remote", "url": "https://keep.example/mcp" }\n    }\n  }\n}\n`;
+        writeFileSync(path, content);
+        const listed = await listInstalledServers({
+          agents: ["opencode"],
+          cwd,
+        });
+        const rm = removeServer("opencode", plan.keyName, {
+          local: true,
+          cwd,
+        });
+        observe("o4", {
+          ok: rm.success,
+          listHasError: Boolean(listed[0]?.error),
+          listedNames: (listed[0]?.servers ?? [])
+            .map((s) => s.serverName)
+            .sort(),
+          removed: rm.removed,
+          bytesUnchanged: readFileSync(path, "utf-8") === content,
+        });
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "o4")?.value;
+    return (
+      differs(
+        "opencode bom and non-server guard",
+        "O4 OpenCode BOM and non-server setting protection",
+        actual,
+        expected,
+        "OpenCode BOM or non-server setting invariant failed",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "removeServer deletes non-server setting under mcp.servers",
+      law: "O4 OpenCode BOM and non-server setting protection",
+      history: {
+        constructed:
+          "removeServer leaves non-server setting under mcp.servers untouched",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "o4"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  removed: true,
+                  bytesUnchanged: false,
                 },
               }
             : o,

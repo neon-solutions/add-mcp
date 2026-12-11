@@ -168,13 +168,16 @@ export function writeJsonConfig(
     mkdirSync(dir, { recursive: true });
   }
 
+  let bom = "";
   let originalContent = "";
   let existingConfig: ConfigFile = {};
 
   if (existsSync(filePath)) {
-    originalContent = readFileSync(filePath, "utf-8");
-    existingConfig = parseForEdit(filePath, originalContent);
+    const rawContent = readFileSync(filePath, "utf-8");
+    existingConfig = parseForEdit(filePath, rawContent);
     refuseNonObjectParents(filePath, existingConfig, configKey);
+    bom = rawContent.startsWith("\uFEFF") ? "\uFEFF" : "";
+    originalContent = withoutBom(rawContent);
   }
 
   const replaceDocument =
@@ -233,11 +236,11 @@ export function writeJsonConfig(
         getNestedValue(mergedConfig, configKey),
       );
     }
-    writeChecked(filePath, updatedContent);
+    writeChecked(filePath, `${bom}${updatedContent}`);
     return;
   }
 
-  writeFileSync(filePath, JSON.stringify(mergedConfig, null, 2));
+  writeFileSync(filePath, `${bom}${JSON.stringify(mergedConfig, null, 2)}`);
 }
 
 /** Copilot CLI rejects JSONC. Rewrite the file as strict JSON after a Copilot write. */
@@ -264,8 +267,10 @@ export function removeJsonConfigKey(
     return;
   }
 
-  const originalContent = readFileSync(filePath, "utf-8");
-  const parsed = parseForEdit(filePath, originalContent);
+  const rawContent = readFileSync(filePath, "utf-8");
+  const parsed = parseForEdit(filePath, rawContent);
+  const bom = rawContent.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const originalContent = withoutBom(rawContent);
   const serversPath = configKeyPath(configKey);
   const formattingOptions = detectIndent(originalContent);
   const remove = (path: string[], value: unknown) =>
@@ -286,7 +291,7 @@ export function removeJsonConfigKey(
     const rest = Object.fromEntries(
       Object.entries(servers).filter(([name]) => name !== serverName),
     );
-    writeChecked(filePath, remove(serversPath, rest));
+    writeChecked(filePath, `${bom}${remove(serversPath, rest)}`);
     return;
   }
   let updatedContent = remove([...serversPath, serverName], undefined);
@@ -295,7 +300,7 @@ export function removeJsonConfigKey(
   if (!parses(updatedContent) && Object.keys(servers).length === 1) {
     updatedContent = remove(serversPath, {});
   }
-  writeChecked(filePath, updatedContent);
+  writeChecked(filePath, `${bom}${updatedContent}`);
 }
 
 export function setNestedValue(
