@@ -2263,6 +2263,169 @@ test("sync: prints already in sync when nothing to change", () => {
   assert.match(output, /already in sync/i);
 });
 
+function writeSyncFixture(
+  projectDir: string,
+  files: Record<string, Record<string, unknown>>,
+): void {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(projectDir, path)), { recursive: true });
+    writeFileSync(join(projectDir, path), JSON.stringify(content));
+  }
+}
+
+function readServerUrls(
+  projectDir: string,
+  path: string,
+  key: string,
+): Record<string, unknown> {
+  const config = JSON.parse(readFileSync(join(projectDir, path), "utf-8"));
+  const servers = (key ? config[key] : config) as Record<
+    string,
+    { url?: unknown }
+  >;
+  return Object.fromEntries(
+    Object.entries(servers).map(([name, server]) => [name, server.url]),
+  );
+}
+
+test("sync: refuses a rename onto a name that holds a different server", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+  writeSyncFixture(projectDir, {
+    ".cursor/mcp.json": {
+      mcpServers: {
+        "long-alpha": { url: "https://alpha.example/mcp" },
+        a: { url: "https://beta.example/mcp" },
+      },
+    },
+    ".vscode/mcp.json": {
+      servers: { a: { type: "http", url: "https://alpha.example/mcp" } },
+    },
+  });
+
+  const result = runCli(["sync", "-y"], projectDir, homeDir);
+  const output = `${result.stdout}\n${result.stderr}`;
+
+  assert.strictEqual(result.status, 1, output);
+  assert.match(output, /Skipped \(name collisions\)/);
+  assert.match(output, /Cursor: long-alpha → a/);
+  assert.match(output, /VS Code: \+ a \(https:\/\/beta\.example\/mcp\)/);
+  assert.deepStrictEqual(
+    readServerUrls(projectDir, ".cursor/mcp.json", "mcpServers"),
+    {
+      "long-alpha": "https://alpha.example/mcp",
+      a: "https://beta.example/mcp",
+    },
+  );
+  assert.deepStrictEqual(
+    readServerUrls(projectDir, ".vscode/mcp.json", "servers"),
+    { a: "https://alpha.example/mcp" },
+  );
+});
+
+test("sync: keeps a server added under the name a rename vacated", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+  writeSyncFixture(projectDir, {
+    ".cursor/mcp.json": {
+      mcpServers: { b: { url: "https://alpha.example/mcp" } },
+    },
+    ".vscode/mcp.json": {
+      servers: {
+        a: { type: "http", url: "https://alpha.example/mcp" },
+        b: { type: "http", url: "https://beta.example/mcp" },
+      },
+    },
+  });
+
+  const result = runCli(["sync", "-y"], projectDir, homeDir);
+
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.deepStrictEqual(
+    readServerUrls(projectDir, ".cursor/mcp.json", "mcpServers"),
+    { a: "https://alpha.example/mcp", b: "https://beta.example/mcp" },
+  );
+});
+
+test("sync: refuses two different servers added under one name", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+  writeSyncFixture(projectDir, {
+    ".cursor/mcp.json": {
+      mcpServers: { a: { url: "https://alpha.example/mcp" } },
+    },
+    ".vscode/mcp.json": {
+      servers: { a: { type: "http", url: "https://beta.example/mcp" } },
+    },
+    ".mcp.json": {
+      mcpServers: { c: { type: "http", url: "https://gamma.example/mcp" } },
+    },
+  });
+
+  const result = runCli(["sync", "-y"], projectDir, homeDir);
+
+  assert.strictEqual(result.status, 1, `${result.stdout}\n${result.stderr}`);
+  assert.deepStrictEqual(
+    readServerUrls(projectDir, ".mcp.json", "mcpServers"),
+    { c: "https://gamma.example/mcp" },
+  );
+  assert.deepStrictEqual(
+    readServerUrls(projectDir, ".cursor/mcp.json", "mcpServers"),
+    { a: "https://alpha.example/mcp", c: "https://gamma.example/mcp" },
+  );
+  assert.deepStrictEqual(
+    readServerUrls(projectDir, ".vscode/mcp.json", "servers"),
+    { a: "https://beta.example/mcp", c: "https://gamma.example/mcp" },
+  );
+});
+
+test("sync: Claude Code does not overwrite a Copilot server in a shared .mcp.json", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+  writeSyncFixture(projectDir, {
+    ".mcp.json": {
+      n: { url: "https://i.example/mcp" },
+      c: { url: "https://k.example/mcp" },
+    },
+    ".cursor/mcp.json": {
+      mcpServers: {
+        c: { url: "https://i.example/mcp" },
+        n: { url: "https://j.example/mcp" },
+      },
+    },
+  });
+
+  const result = runCli(["sync", "-y"], projectDir, homeDir);
+
+  assert.strictEqual(result.status, 1, `${result.stdout}\n${result.stderr}`);
+  assert.deepStrictEqual(readServerUrls(projectDir, ".mcp.json", ""), {
+    n: "https://i.example/mcp",
+    c: "https://k.example/mcp",
+  });
+});
+
+test("sync: keeps a Claude Code addition under a name Copilot renamed away in a shared .mcp.json", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+  writeSyncFixture(projectDir, {
+    ".mcp.json": { n: { url: "https://alpha.example/mcp" } },
+    ".cursor/mcp.json": {
+      mcpServers: {
+        a: { url: "https://alpha.example/mcp" },
+        n: { url: "https://beta.example/mcp" },
+      },
+    },
+  });
+
+  const result = runCli(["sync", "-y"], projectDir, homeDir);
+
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.deepStrictEqual(
+    readServerUrls(projectDir, ".mcp.json", "mcpServers"),
+    { a: "https://alpha.example/mcp", n: "https://beta.example/mcp" },
+  );
+});
+
 test("E2E CLI: Copilot CLI global install writes ~/.copilot even when XDG_CONFIG_HOME is set", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();

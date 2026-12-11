@@ -1030,6 +1030,134 @@ function buildSyncGroups(agentServersList: AgentServers[]): SyncGroup[] {
   return groups;
 }
 
+interface SyncRename {
+  group: SyncGroup;
+  agentType: AgentType;
+  oldName: string;
+}
+
+interface SyncAddition {
+  group: SyncGroup;
+  agentType: AgentType;
+}
+
+interface NameClaims {
+  slot: (agentType: AgentType, name: string) => string;
+  /** Refused writes, each with the reason shown in the plan. */
+  collidingRenames: Map<SyncRename, string>;
+  collidingAdditions: Map<SyncAddition, string>;
+  /** Renames whose old name an addition reuses; they must succeed first. */
+  vacatingRenames: Map<SyncAddition, SyncRename[]>;
+}
+
+/**
+ * Decide which planned writes would land on a name that holds a different
+ * server. Names are keyed by config file, not agent: Claude Code and
+ * Copilot CLI can write the same .mcp.json while reading different keys.
+ * Only additions may reuse a name a rename vacates, because additions run
+ * after every rename write; letting renames do it would need ordering.
+ */
+function planNameClaims(
+  readable: AgentServers[],
+  renames: SyncRename[],
+  additions: SyncAddition[],
+): NameClaims {
+  const configPathOf = new Map(
+    readable.map((agent) => [agent.agentType, agent.configPath]),
+  );
+  const slot = (agentType: AgentType, name: string): string =>
+    JSON.stringify([configPathOf.get(agentType) ?? agentType, name]);
+  const claim = (
+    claims: Map<string, Set<string>>,
+    key: string,
+    identity: string,
+  ): void => {
+    const ids = claims.get(key) ?? new Set<string>();
+    ids.add(identity);
+    claims.set(key, ids);
+  };
+
+  const existing = new Map<string, Set<string>>();
+  for (const agent of readable) {
+    for (const server of agent.servers) {
+      const key = slot(agent.agentType, server.serverName);
+      // A server without an identity never matches another, so any write
+      // onto its name collides.
+      claim(existing, key, server.identity || `unidentified ${key}`);
+    }
+  }
+
+  const planned = new Map<string, Set<string>>();
+  for (const write of [...renames, ...additions]) {
+    claim(
+      planned,
+      slot(write.agentType, write.group.canonicalName),
+      write.group.identity,
+    );
+  }
+
+  const hasOther = (ids: Iterable<string> | undefined, identity: string) =>
+    [...(ids ?? [])].some((id) => id !== identity);
+  const collision = (
+    held: Iterable<string> | undefined,
+    target: string,
+    name: string,
+    identity: string,
+  ): string | null => {
+    if (hasOther(held, identity)) {
+      return `"${name}" already holds a different server`;
+    }
+    if (hasOther(planned.get(target), identity)) {
+      return `another server is also planned as "${name}"`;
+    }
+    return null;
+  };
+
+  const collidingRenames = new Map<SyncRename, string>();
+  const vacated = new Map<string, SyncRename[]>();
+  for (const rename of renames) {
+    const target = slot(rename.agentType, rename.group.canonicalName);
+    const reason = collision(
+      existing.get(target),
+      target,
+      rename.group.canonicalName,
+      rename.group.identity,
+    );
+    if (reason) {
+      collidingRenames.set(rename, reason);
+      continue;
+    }
+    const source = slot(rename.agentType, rename.oldName);
+    vacated.set(source, [...(vacated.get(source) ?? []), rename]);
+  }
+
+  const collidingAdditions = new Map<SyncAddition, string>();
+  const vacatingRenames = new Map<SyncAddition, SyncRename[]>();
+  for (const addition of additions) {
+    const target = slot(addition.agentType, addition.group.canonicalName);
+    const leaving = vacated.get(target) ?? [];
+    const leavingIds = new Set(leaving.map((r) => r.group.identity));
+    const staying = [...(existing.get(target) ?? [])].filter(
+      (id) => !leavingIds.has(id),
+    );
+    const reason = collision(
+      staying,
+      target,
+      addition.group.canonicalName,
+      addition.group.identity,
+    );
+    if (reason) {
+      collidingAdditions.set(addition, reason);
+      continue;
+    }
+    if (leaving.length > 0) {
+      vacatingRenames.set(addition, leaving);
+    }
+  }
+
+  return { slot, collidingRenames, collidingAdditions, vacatingRenames };
+}
+
 async function runSyncCommand(options: Options): Promise<void> {
   showLogo();
   console.log();
@@ -1060,15 +1188,8 @@ async function runSyncCommand(options: Options): Promise<void> {
   const detectedAgentTypes = new Set(readable.map((a) => a.agentType));
 
   // Determine what needs to change
-  const renames: Array<{
-    group: SyncGroup;
-    agentType: AgentType;
-    oldName: string;
-  }> = [];
-  const additions: Array<{
-    group: SyncGroup;
-    agentType: AgentType;
-  }> = [];
+  const renames: SyncRename[] = [];
+  const additions: SyncAddition[] = [];
   const skipped: SyncGroup[] = [];
 
   for (const group of groups) {
@@ -1109,8 +1230,21 @@ async function runSyncCommand(options: Options): Promise<void> {
     Boolean(layoutError) &&
     (agentType === "github-copilot-cli" || agentType === "claude-code");
 
-  const actionRenames = renames.filter((r) => !isBlocked(r.agentType));
-  const actionAdditions = additions.filter((a) => !isBlocked(a.agentType));
+  const claims = planNameClaims(
+    readable,
+    renames.filter((r) => !isBlocked(r.agentType)),
+    additions.filter((a) => !isBlocked(a.agentType)),
+  );
+  const collidingRenames = [...claims.collidingRenames];
+  const collidingAdditions = [...claims.collidingAdditions];
+  const hasCollision =
+    collidingRenames.length > 0 || collidingAdditions.length > 0;
+  const actionRenames = renames.filter(
+    (r) => !isBlocked(r.agentType) && !claims.collidingRenames.has(r),
+  );
+  const actionAdditions = additions.filter(
+    (a) => !isBlocked(a.agentType) && !claims.collidingAdditions.has(a),
+  );
   const blockedRenames = renames.filter((r) => isBlocked(r.agentType));
   const blockedAdditions = additions.filter((a) => isBlocked(a.agentType));
 
@@ -1119,7 +1253,8 @@ async function runSyncCommand(options: Options): Promise<void> {
     actionAdditions.length === 0 &&
     blockedRenames.length === 0 &&
     blockedAdditions.length === 0 &&
-    skipped.length === 0
+    skipped.length === 0 &&
+    !hasCollision
   ) {
     if (!hadReadError) {
       p.log.info("All servers are already in sync");
@@ -1166,6 +1301,27 @@ async function runSyncCommand(options: Options): Promise<void> {
     }
   }
 
+  if (hasCollision) {
+    planLines.push(chalk.yellow("Skipped (name collisions):"));
+    for (const [r, reason] of collidingRenames) {
+      planLines.push(
+        `  ${agents[r.agentType].displayName}: ${r.oldName} → ${r.group.canonicalName} (${r.group.identity}): ${reason}`,
+      );
+    }
+    for (const [a, reason] of collidingAdditions) {
+      planLines.push(
+        `  ${agents[a.agentType].displayName}: + ${a.group.canonicalName} (${a.group.identity}): ${reason}`,
+      );
+    }
+  }
+
+  const planErrors = [
+    layoutError,
+    hasCollision
+      ? "Sync skipped the name collisions above. Run sync again, and rename one of the two servers for any collision that remains."
+      : null,
+  ].filter((error): error is string => error !== null);
+
   if (skipped.length > 0) {
     planLines.push(chalk.yellow("Skipped (conflicts):"));
     for (const s of skipped) {
@@ -1175,8 +1331,8 @@ async function runSyncCommand(options: Options): Promise<void> {
 
   if (actionRenames.length === 0 && actionAdditions.length === 0) {
     p.note(planLines.join("\n"), "Sync Plan");
-    if (layoutError) {
-      p.log.error(layoutError);
+    if (planErrors.length > 0) {
+      for (const error of planErrors) p.log.error(error);
       process.exitCode = 1;
     } else if (!hadReadError) {
       p.log.info(
@@ -1203,7 +1359,8 @@ async function runSyncCommand(options: Options): Promise<void> {
 
   let changeCount = 0;
   let mutationFailed = false;
-  const renamed = new Set<(typeof actionRenames)[number]>();
+  const renamed = new Set<SyncRename>();
+  const addedSlots = new Set<string>();
 
   // Write-first: install canonical names
   for (const rename of actionRenames) {
@@ -1250,6 +1407,16 @@ async function runSyncCommand(options: Options): Promise<void> {
 
   for (const addition of actionAdditions) {
     const { group, agentType } = addition;
+    const pending = (claims.vacatingRenames.get(addition) ?? []).find(
+      (rename) => !renamed.has(rename),
+    );
+    if (pending) {
+      mutationFailed = true;
+      p.log.error(
+        `Failed to add ${group.canonicalName} to ${agents[agentType].displayName}: "${group.canonicalName}" still holds the server that could not be renamed to ${pending.group.canonicalName}`,
+      );
+      continue;
+    }
     if (agentType === "opencode") {
       const opencode = readable.find((item) => item.agentType === "opencode");
       if (opencode) {
@@ -1276,6 +1443,7 @@ async function runSyncCommand(options: Options): Promise<void> {
     );
     if (result.success) {
       changeCount++;
+      addedSlots.add(claims.slot(agentType, group.canonicalName));
     } else {
       mutationFailed = true;
       p.log.error(
@@ -1293,6 +1461,10 @@ async function runSyncCommand(options: Options): Promise<void> {
     const agentConfig = agents[agentType];
     const entry = group.entries.find((e) => e.agentType === agentType);
     if (!entry) continue;
+    if (addedSlots.has(claims.slot(agentType, oldName))) {
+      // An addition reused the old name; the old entry is already gone.
+      continue;
+    }
 
     try {
       if (agentType === "opencode") {
@@ -1317,10 +1489,8 @@ async function runSyncCommand(options: Options): Promise<void> {
     }
   }
 
-  if (layoutError || mutationFailed) {
-    if (layoutError) {
-      p.log.error(layoutError);
-    }
+  if (planErrors.length > 0 || mutationFailed) {
+    for (const error of planErrors) p.log.error(error);
     process.exitCode = 1;
   }
 
