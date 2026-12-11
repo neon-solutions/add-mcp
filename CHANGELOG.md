@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- add the `amp` agent (alias `ampcode`). It writes the `amp.mcpServers` key in `.amp/settings.json` for project installs and `$XDG_CONFIG_HOME/amp/settings.json` (default `~/.config/amp/settings.json`) for global installs, keeping the file's other settings and comments.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.

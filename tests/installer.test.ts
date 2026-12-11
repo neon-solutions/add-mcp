@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildServerConfig,
+  getConfigPath,
   installServer,
   installServerForAgent,
   updateGitignoreWithPaths,
@@ -604,6 +605,24 @@ test("installServerForAgent - Mastra Code stdio omits type", () => {
   });
   assert.ok(!("type" in server));
   assert.ok(!("url" in server));
+});
+
+test("getConfigPath - Amp reads XDG_CONFIG_HOME on each call", () => {
+  const saved = process.env.XDG_CONFIG_HOME;
+  const xdgDir = createTempDir();
+  try {
+    process.env.XDG_CONFIG_HOME = xdgDir;
+    assert.strictEqual(
+      getConfigPath(agents.amp),
+      join(xdgDir, "amp", "settings.json"),
+    );
+  } finally {
+    if (saved === undefined) {
+      delete process.env.XDG_CONFIG_HOME;
+    } else {
+      process.env.XDG_CONFIG_HOME = saved;
+    }
+  }
 });
 
 test("installServerForAgent - Amp writes the amp.mcpServers key and drops timeout and scopes", () => {
