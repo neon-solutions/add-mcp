@@ -2686,6 +2686,32 @@ test("E2E CLI: an Amp project install says how to approve the server", () => {
   );
 });
 
+test("E2E CLI: the Amp approval hint quotes a server name with shell characters", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  mkdirSync(join(projectDir, ".amp"));
+
+  const result = runCli(
+    [
+      "https://mcp.example.com/mcp",
+      "-a",
+      "amp",
+      "-y",
+      "--name",
+      "deals & coupons's",
+    ],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.ok(
+    (result.stdout + result.stderr).includes(
+      "amp mcp approve 'deals & coupons'\\''s'",
+    ),
+    result.stdout + result.stderr,
+  );
+});
+
 test("E2E CLI: sync copies an Amp server to Cursor", () => {
   const homeDir = createTempDir();
   const projectDir = createTempDir();
