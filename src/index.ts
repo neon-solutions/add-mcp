@@ -2127,6 +2127,12 @@ async function main(target: string | undefined, options: Options) {
     );
   }
 
+  if (results.get("amp")?.success && localAgents.includes("amp")) {
+    p.log.info(
+      `Amp starts project servers only after approval: run ${chalk.cyan(`amp mcp approve ${serverName}`)} or accept Amp's prompt.`,
+    );
+  }
+
   if (options.gitignore && localAgents.length === 0) {
     p.log.warn(
       "--gitignore is only supported for project-scoped installations; ignoring.",

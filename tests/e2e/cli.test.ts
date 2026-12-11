@@ -2643,6 +2643,7 @@ test("E2E CLI: ampcode alias installs and removes in $XDG_CONFIG_HOME/amp/settin
       `CLI failed.\nSTDOUT:\n${install.stdout}\nSTDERR:\n${install.stderr}`,
     );
   }
+  assert.doesNotMatch(install.stdout + install.stderr, /amp mcp approve/);
   assert.deepStrictEqual(JSON.parse(readFileSync(settingsPath, "utf-8")), {
     "amp.notifications.enabled": false,
     "amp.mcpServers": {
@@ -2664,6 +2665,25 @@ test("E2E CLI: ampcode alias installs and removes in $XDG_CONFIG_HOME/amp/settin
     "amp.notifications.enabled": false,
     "amp.mcpServers": {},
   });
+});
+
+test("E2E CLI: an Amp project install says how to approve the server", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  mkdirSync(join(projectDir, ".amp"));
+
+  const result = runCli(
+    ["https://mcp.example.com/mcp", "-a", "amp", "-y", "--name", "remote"],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout + result.stderr, /amp mcp approve remote/);
+  assert.ok(
+    JSON.parse(
+      readFileSync(join(projectDir, ".amp", "settings.json"), "utf-8"),
+    )["amp.mcpServers"].remote,
+  );
 });
 
 test("E2E CLI: sync copies an Amp server to Cursor", () => {
