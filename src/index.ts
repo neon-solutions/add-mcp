@@ -28,6 +28,7 @@ import {
 import { parseSource, isRemoteSource } from "./source-parser.js";
 import {
   getDefaultFindRegistries,
+  InvalidRegistryEntryError,
   runFind,
   type FindRegistrySearchConfig,
 } from "./find.js";
@@ -527,11 +528,19 @@ async function runFindCommand(
     process.exit(0);
   }
 
-  const installPlan = await runFind(query, {
-    yes: options.yes,
-    registries,
-    preferredTransport: inferFindPreferredTransport(options),
-  });
+  let installPlan: Awaited<ReturnType<typeof runFind>>;
+  try {
+    installPlan = await runFind(query, {
+      yes: options.yes,
+      registries,
+      preferredTransport: inferFindPreferredTransport(options),
+    });
+  } catch (error) {
+    if (!(error instanceof InvalidRegistryEntryError)) throw error;
+    p.log.error(error.message);
+    process.exitCode = 1;
+    return;
+  }
 
   if (!installPlan) {
     p.cancel("Find cancelled");

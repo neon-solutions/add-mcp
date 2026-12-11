@@ -45,12 +45,35 @@ export function isNamedArg(d: RegistryPackageArgumentDefinition): boolean {
   return Boolean(d.name?.trim());
 }
 
+function namedFlag(
+  d: RegistryPackageArgumentDefinition,
+  index: number,
+): string {
+  const name = d.name?.trim();
+  if (!name) {
+    throw new Error(`packageArguments[${index}] has type "named" but no name`);
+  }
+  return normalizeNamedFlag(name);
+}
+
+/**
+ * Throws when a named argument has no `name`. Callers run this before
+ * prompting so invalid registry data fails before the user answers anything.
+ */
+export function assertNamedArgumentsHaveNames(
+  definitions: RegistryPackageArgumentDefinition[],
+): void {
+  definitions.forEach((d, index) => {
+    if (isNamedArg(d)) namedFlag(d, index);
+  });
+}
+
 function labelForArg(
   d: RegistryPackageArgumentDefinition,
   index: number,
 ): string {
   if (isNamedArg(d)) {
-    return `Flag ${normalizeNamedFlag(d.name!)}`;
+    return `Flag ${namedFlag(d, index)}`;
   }
   return (
     d.valueHint?.trim() ||
@@ -87,7 +110,7 @@ export function buildPackageArgumentsArgvNonInteractive(
   for (let i = 0; i < definitions.length; i++) {
     const d = definitions[i]!;
     if (isNamedArg(d)) {
-      const flag = normalizeNamedFlag(d.name!);
+      const flag = namedFlag(d, i);
       let val = d.value?.trim() ?? "";
       if (hasTemplates(d.value)) {
         val = substituteTemplatePlaceholders(d.value!, placeholder);
@@ -154,6 +177,7 @@ export async function buildPackageArgumentsArgvInteractive(
   definitions: RegistryPackageArgumentDefinition[],
   prompt: PackageArgPrompt,
 ): Promise<ResolveArgvResult> {
+  assertNamedArgumentsHaveNames(definitions);
   const out: string[] = [];
 
   for (let i = 0; i < definitions.length; i++) {
@@ -161,7 +185,7 @@ export async function buildPackageArgumentsArgvInteractive(
     const label = labelForArg(d, i);
 
     if (isNamedArg(d)) {
-      const flag = normalizeNamedFlag(d.name!);
+      const flag = namedFlag(d, i);
       let val = d.value ?? "";
 
       if (hasTemplates(d.value)) {

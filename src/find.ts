@@ -7,6 +7,7 @@ import type { TransportType } from "./types.js";
 import {
   type PackageArgPrompt,
   type RegistryPackageArgumentDefinition,
+  assertNamedArgumentsHaveNames,
   buildPackageArgumentsArgvInteractive,
   buildPackageArgumentsArgvNonInteractive,
   definitionsFromPackage,
@@ -143,7 +144,7 @@ export function resolveTemplateUrl(
 ): string {
   return templateUrl.replace(/\{([^}]+)\}/g, (fullMatch, rawName: string) => {
     const key = String(rawName);
-    const replacement = values[key];
+    const replacement = Object.hasOwn(values, key) ? values[key] : undefined;
     return replacement && replacement.length > 0 ? replacement : fullMatch;
   });
 }
@@ -349,8 +350,8 @@ export function resolveServerName(entry: RegistryServerEntry): string {
 
   const cleaned = entry.name
     .toLowerCase()
-    .replace(/mcp/g, "")
-    .replace(/com/g, "");
+    .replace(/^com\./, "")
+    .replace(/mcp/g, "");
   const tokens = cleaned
     .split(/[^a-z0-9]+/i)
     .filter((token) => token.length > 0);
@@ -606,6 +607,11 @@ async function resolveInteractivePackage(
   };
 }
 
+/** Registry data for the chosen entry cannot be turned into an install. */
+export class InvalidRegistryEntryError extends Error {
+  override name = "InvalidRegistryEntryError";
+}
+
 export async function buildInstallPlanForEntry(
   entry: RegistryServerEntry,
   options: FindCommandOptions,
@@ -644,6 +650,14 @@ export async function buildInstallPlanForEntry(
   }
 
   if (mode === "package" && pkg) {
+    try {
+      assertNamedArgumentsHaveNames(definitionsFromPackage(pkg));
+    } catch (error) {
+      throw new InvalidRegistryEntryError(
+        `Cannot install ${entry.name}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
     const resolved = options.yes
       ? resolveNonInteractivePackage(pkg)
       : await resolveInteractivePackage(pkg);
