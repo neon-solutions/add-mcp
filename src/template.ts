@@ -42,7 +42,6 @@ export async function resolveTemplates(
   return { resolved, cancelled: false };
 }
 
-/** Ask once per variable name across all values of one record or array. */
 function askOncePerVar(ask: AskTemplateVar): AskTemplateVar {
   const answers = new Map<string, Promise<string | symbol>>();
   return (varName) => {
