@@ -2,6 +2,7 @@
 
 import assert from "node:assert";
 import {
+  buildPackageArgumentsArgvInteractive,
   buildPackageArgumentsArgvNonInteractive,
   definitionsFromPackage,
   isNamedArg,
@@ -104,6 +105,49 @@ test("buildPackageArgumentsArgvNonInteractive: templates substituted in -y mode"
     "--uri",
     "postgresql://<your-variable-value-here>:<your-variable-value-here>/db",
   ]);
+});
+
+const unnamedNamedArgError = {
+  name: "Error",
+  message: 'packageArguments[1] has type "named" but no name',
+};
+
+test("buildPackageArgumentsArgvNonInteractive: named argument without a name throws", () => {
+  for (const name of [undefined, "  "]) {
+    assert.throws(
+      () =>
+        buildPackageArgumentsArgvNonInteractive([
+          { type: "positional", value: "start" },
+          { type: "named", name, value: "foo" },
+        ]),
+      unnamedNamedArgError,
+    );
+  }
+});
+
+test("buildPackageArgumentsArgvInteractive: named argument without a name throws before prompting", async () => {
+  let prompts = 0;
+  await assert.rejects(
+    buildPackageArgumentsArgvInteractive(
+      [
+        { type: "positional", isRequired: true },
+        { type: "named", isRequired: true },
+      ],
+      async () => {
+        prompts++;
+        return "value";
+      },
+    ),
+    unnamedNamedArgError,
+  );
+  assert.strictEqual(prompts, 0);
+});
+
+test("buildPackageArgumentsArgvNonInteractive: blank name without a type stays positional", () => {
+  const argv = buildPackageArgumentsArgvNonInteractive([
+    { type: "", name: "  ", value: "start" },
+  ]);
+  assert.deepStrictEqual(argv, ["start"]);
 });
 
 testChain.then(() => {

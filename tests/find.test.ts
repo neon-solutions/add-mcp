@@ -9,6 +9,7 @@ import {
   formatFindResultRow,
   formatRegistryFailure,
   getDefaultFindRegistries,
+  InvalidRegistryEntryError,
   rankRegistryEntries,
   resolveOfficialRegistryServersUrl,
   resolveServerName,
@@ -454,6 +455,63 @@ test("resolveServerName removes com and mcp from fallback name", () => {
     version: "1.0.0",
   });
   assert.strictEqual(name, "neon");
+});
+
+test("resolveServerName strips only a leading com. prefix", () => {
+  const cases: Array<[string, string]> = [
+    ["com.intercom/mcp", "intercom"],
+    ["com.company/server", "company-server"],
+    ["io.github.commerce/tool", "io-github-commerce-tool"],
+    ["com.compute/api", "compute-api"],
+    ["io.github.foo/bar-com", "io-github-foo-bar-com"],
+    ["com.example.com/x", "example-com-x"],
+    ["com.mcp", "com-mcp"],
+    ["commcp.foo/bar", "com-foo-bar"],
+  ];
+  for (const [name, expected] of cases) {
+    assert.strictEqual(
+      resolveServerName({ name, description: "", version: "1.0.0" }),
+      expected,
+      name,
+    );
+  }
+});
+
+test("resolveTemplateUrl leaves Object.prototype names and empty values as placeholders", () => {
+  for (const key of [
+    "constructor",
+    "hasOwnProperty",
+    "toString",
+    "__proto__",
+  ]) {
+    const template = `https://example.com/{${key}}`;
+    assert.strictEqual(resolveTemplateUrl(template, {}), template, key);
+  }
+  assert.strictEqual(
+    resolveTemplateUrl("https://{tenant}.example.com/mcp", { tenant: "" }),
+    "https://{tenant}.example.com/mcp",
+  );
+});
+
+test("buildInstallPlanForEntry rejects a named package argument without a name", async () => {
+  const entry: RegistryServerEntry = {
+    name: "com.example/unnamed-arg",
+    description: "Package with an unnamed named argument",
+    version: "1.0.0",
+    package: {
+      registryType: "npm",
+      identifier: "@example/unnamed-arg",
+      transport: { type: "stdio" },
+      packageArguments: [{ type: "named", value: "foo" }],
+    },
+  };
+  await assert.rejects(
+    buildInstallPlanForEntry(entry, { yes: true }),
+    (error: unknown) =>
+      error instanceof InvalidRegistryEntryError &&
+      error.message ===
+        'Cannot install com.example/unnamed-arg: packageArguments[0] has type "named" but no name',
+  );
 });
 
 test("resolveTemplateUrl replaces provided variables only", () => {
