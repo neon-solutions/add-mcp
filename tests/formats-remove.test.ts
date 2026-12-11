@@ -286,6 +286,121 @@ test("removeServerFromConfig - YAML keeps comments", () => {
   });
 });
 
+function yamlEdit(source: string, edit: (filePath: string) => void): string {
+  const filePath = join(createTempDir(), "config.yaml");
+  writeFileSync(filePath, source);
+  edit(filePath);
+  return readFileSync(filePath, "utf-8");
+}
+
+const addRemote =
+  (format: "yaml" | "yaml-1.1", name = "remote") =>
+  (filePath: string) =>
+    writeConfig(
+      filePath,
+      { mcp_servers: { [name]: { url: "https://mcp.example.com/mcp" } } },
+      format,
+      "mcp_servers",
+    );
+
+test("writeConfig - YAML adds the server map before a document end marker", () => {
+  for (const format of ["yaml", "yaml-1.1"] as const) {
+    assert.strictEqual(
+      yamlEdit("model: gpt-4\n...\n# after\n", addRemote(format)),
+      "model: gpt-4\nmcp_servers:\n  remote:\n    url: https://mcp.example.com/mcp\n...\n# after\n",
+    );
+    assert.strictEqual(
+      yamlEdit("model: gpt-4\n... # end", addRemote(format)),
+      "model: gpt-4\nmcp_servers:\n  remote:\n    url: https://mcp.example.com/mcp\n... # end",
+    );
+  }
+});
+
+test("writeConfig - YAML fills an empty server map written on the next line", () => {
+  for (const format of ["yaml", "yaml-1.1"] as const) {
+    for (const empty of ["{}", "~", "null", "{ } # empty"]) {
+      assert.strictEqual(
+        yamlEdit(
+          `mcp_servers:\n  # servers\n  ${empty}\nmodel: x\n`,
+          addRemote(format),
+        ),
+        `mcp_servers:\n  # servers\n${
+          empty.includes("#") ? "  # empty\n" : ""
+        }  remote:\n    url: https://mcp.example.com/mcp\nmodel: x\n`,
+      );
+    }
+  }
+});
+
+test("writeConfig and removeServerFromConfig - YAML 1.1 match unquoted boolean keys", () => {
+  for (const key of ["on", "yes", "no", "off"]) {
+    const source = `mcp_servers:\n  ${key}:\n    url: https://old.example.com/mcp\n  keep:\n    url: https://keep.example.com/mcp\n`;
+    assert.strictEqual(
+      yamlEdit(source, addRemote("yaml-1.1", key)),
+      `mcp_servers:\n  "${key}":\n    url: https://mcp.example.com/mcp\n  keep:\n    url: https://keep.example.com/mcp\n`,
+    );
+    assert.strictEqual(
+      yamlEdit(source, (filePath) =>
+        removeServerFromConfig(filePath, "yaml-1.1", "mcp_servers", key),
+      ),
+      "mcp_servers:\n  keep:\n    url: https://keep.example.com/mcp\n",
+    );
+  }
+  assert.strictEqual(
+    yamlEdit(
+      "mcp_servers:\n  1:\n    url: https://old.example.com/mcp\n",
+      (filePath) =>
+        removeServerFromConfig(filePath, "yaml", "mcp_servers", "1"),
+    ),
+    "mcp_servers: {}\n",
+  );
+  // `list` reports `on:` as `true`, so that name removes it too.
+  assert.strictEqual(
+    yamlEdit(
+      "mcp_servers:\n  on:\n    url: https://old.example.com/mcp\n",
+      (filePath) =>
+        removeServerFromConfig(filePath, "yaml-1.1", "mcp_servers", "true"),
+    ),
+    "mcp_servers: {}\n",
+  );
+});
+
+test("removeServerFromConfig - YAML keeps the server map's comments above {} when the last server goes", () => {
+  for (const format of ["yaml", "yaml-1.1"] as const) {
+    const remove = (filePath: string) =>
+      removeServerFromConfig(filePath, format, "mcp_servers", "keep");
+    assert.strictEqual(
+      yamlEdit(
+        "mcp_servers:\n  # my comment\n  keep:\n    url: https://k.example\n",
+        remove,
+      ),
+      "mcp_servers:\n  # my comment\n  {}\n",
+    );
+    assert.strictEqual(
+      yamlEdit(
+        "mcp_servers:\n  keep:\n    url: https://k.example\n\n  # trailing\n# top level\nother: 1\n",
+        remove,
+      ),
+      "mcp_servers:\n\n  # trailing\n  {}\n# top level\nother: 1\n",
+    );
+    assert.strictEqual(
+      yamlEdit(
+        "mcp_servers:\n  keep:\n    url: https://k.example\n# top level\nother: 1\n",
+        remove,
+      ),
+      "mcp_servers: {}\n# top level\nother: 1\n",
+    );
+    const emptied = yamlEdit(
+      "mcp_servers:\n  # my comment\n  keep:\n    url: https://k.example\n",
+      remove,
+    );
+    assert.strictEqual(
+      yamlEdit(emptied, addRemote(format)),
+      "mcp_servers:\n  # my comment\n  remote:\n    url: https://mcp.example.com/mcp\n",
+    );
+  }
+});
+
 test("YAML: no-op on nonexistent file", () => {
   const dir = createTempDir();
   const filePath = join(dir, "nonexistent.yaml");

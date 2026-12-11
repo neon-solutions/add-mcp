@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.7.1] - 2026-12-10
+
+- fix installs and removes for valid YAML configs (Hermes Agent, Goose) that add-mcp refused or damaged. A file ending in a `...` document end marker failed with `MULTIPLE_DOCS` because the new server map was written after the marker; it now goes before it. An empty server map written on the line below its key (`mcp_servers:` then `  {}`) failed with `MISSING_CHAR`; the `{}` is now replaced. In Hermes's YAML 1.1 config, an unquoted server key such as `on:`, `yes:`, `no:`, or `off:` (read as a boolean) now matches that server name, so an install replaces the entry instead of adding a second one, and `remove` with the name `list` shows for it (`true`) deletes it. Removing the last server from a map with comments in it now writes `{}` below those comments instead of leaving them indented under `mcp_servers: {}`.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.

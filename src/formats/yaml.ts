@@ -14,7 +14,7 @@ import {
   type ScalarTag,
   type SchemaOptions,
   type Tags,
-  type YAMLMap,
+  YAMLMap,
 } from "yaml";
 import type { ConfigFile } from "../types.js";
 import { getNestedValue } from "./utils.js";
@@ -176,6 +176,36 @@ function getServersNode(
   return servers;
 }
 
+/**
+ * A YAML 1.1 parser reads an unquoted `on:` key as `true`, so a server name
+ * matches the key as written and as read (what `list` reports).
+ */
+function keyMatches(pair: Pair, name: string): boolean {
+  return (
+    isScalar(pair.key) &&
+    (pair.key.source === name || String(pair.key.value) === name)
+  );
+}
+
+/** The servers as the agent reads them, without the entries named in `names`. */
+function serversWithout(
+  doc: Document,
+  filePath: string,
+  servers: YAMLMap | null | undefined,
+  names: string[],
+): Record<string, unknown> {
+  // Refuse a file the agent cannot read, even when only a dropped entry is broken.
+  toJSValue(filePath, () => doc.toJS());
+  if (!servers) {
+    return {};
+  }
+  const rest = new YAMLMap(doc.schema);
+  rest.items = servers.items.filter(
+    (pair) => !names.some((name) => keyMatches(pair, name)),
+  );
+  return { ...(toJSValue(filePath, () => rest.toJS(doc)) as object) };
+}
+
 function lineStart(source: string, offset: number): number {
   return source.lastIndexOf("\n", offset - 1) + 1;
 }
@@ -220,7 +250,11 @@ function withTrailingNewline(source: string, eol: string): string {
   return source === "" || source.endsWith("\n") ? source : source + eol;
 }
 
-/** The line holding the server map's key, with any empty value (`{}`, `~`, `null`) removed. */
+/**
+ * The line holding the server map's key, with any empty value (`{}`, `~`,
+ * `null`) removed. An empty value written on a later line is removed too, and
+ * the comment lines before it are kept in `line`, so new entries go below them.
+ */
 function serversKeyLine(
   doc: Document,
   source: string,
@@ -236,9 +270,9 @@ function serversKeyLine(
   )!;
   const keyRange = (pair.key as { range: [number, number, number] }).range;
   const start = lineStart(source, keyRange[0]);
-  const end = lineEnd(source, keyRange[2]);
+  const keyEnd = lineEnd(source, keyRange[2]);
   const line = source
-    .slice(start, end)
+    .slice(start, keyEnd)
     .replace(
       /:[ \t]*(?:\{[ \t]*\}|~|null|Null|NULL)?[ \t]*(#[^\r\n]*)?(?:\r?\n)?$/,
       (_match, comment?: string) =>
@@ -246,7 +280,32 @@ function serversKeyLine(
           ? `: ${comment}${lineEnding(source)}`
           : `:${lineEnding(source)}`,
     );
-  return { start, end, indent: keyRange[0] - start, line };
+  const indent = keyRange[0] - start;
+  const value = pair.value;
+  const empty =
+    (isMap(value) && value.items.length === 0) ||
+    (isScalar(value) && value.value === null);
+  if (!empty || !value.range || value.range[0] === value.range[1]) {
+    return { start, end: keyEnd, indent, line };
+  }
+  const [valueStart, valueEnd] = value.range;
+  if (valueStart < keyEnd) {
+    return { start, end: keyEnd, indent, line };
+  }
+  const valueLineStart = lineStart(source, valueStart);
+  const end = lineEnd(source, valueEnd);
+  const valueLine =
+    source.slice(valueLineStart, valueStart) +
+    source.slice(valueEnd, end).trimStart();
+  return {
+    start,
+    end,
+    indent,
+    line:
+      line +
+      source.slice(keyEnd, valueLineStart) +
+      (valueLine.trim() === "" ? "" : valueLine),
+  };
 }
 
 function upsertServer(
@@ -269,7 +328,15 @@ function upsertServer(
       >((inner, key) => ({ [key]: inner }), {
         [name]: entry,
       });
-    return withTrailingNewline(source, eol) + render(nested, version, eol, 0);
+    const at =
+      doc.directives?.docEnd && doc.range
+        ? lineStart(source, doc.range[2] - 1)
+        : source.length;
+    return (
+      withTrailingNewline(source.slice(0, at), eol) +
+      render(nested, version, eol, 0) +
+      source.slice(at)
+    );
   }
 
   if (servers === null || servers.items.length === 0) {
@@ -286,9 +353,7 @@ function upsertServer(
   const indent = first.range[0] - lineStart(source, first.range[0]);
   const unit = indent - serversKeyLine(doc, source, configKey).indent;
   const snippet = render({ [name]: entry }, version, eol, indent, unit);
-  const existing = servers.items.find(
-    (pair) => isScalar(pair.key) && pair.key.value === name,
-  );
+  const existing = servers.items.find((pair) => keyMatches(pair, name));
   if (existing) {
     const [start, end] = pairSpan(source, existing);
     return source.slice(0, start) + snippet + source.slice(end);
@@ -317,6 +382,26 @@ function verifyEdit(
   }
 }
 
+/**
+ * The end of the last comment line indented deeper than the server map's key
+ * at the start of `text`, or 0 when there is none. Those comments belonged to
+ * the map, so an emptied map is written as `{}` below them.
+ */
+function indentedCommentsEnd(text: string, keyIndent: number): number {
+  let offset = 0;
+  let commentsEnd = 0;
+  for (const line of text.split(/(?<=\n)/)) {
+    const content = line.trimStart();
+    if (content.startsWith("#") && line.length - content.length > keyIndent) {
+      commentsEnd = offset + line.length;
+    } else if (content.trim() !== "") {
+      break;
+    }
+    offset += line.length;
+  }
+  return commentsEnd;
+}
+
 export function removeYamlConfigKey(
   filePath: string,
   configKey: string,
@@ -330,9 +415,7 @@ export function removeYamlConfigKey(
   const source = readFileSync(filePath, "utf-8");
   const doc = parseSource(source, filePath, version);
   const servers = getServersNode(doc, filePath, configKey);
-  const pair = servers?.items.find(
-    (item) => isScalar(item.key) && item.key.value === serverName,
-  );
+  const pair = servers?.items.find((item) => keyMatches(item, serverName));
   if (!servers || !pair) {
     return;
   }
@@ -341,22 +424,27 @@ export function removeYamlConfigKey(
   let updated = source.slice(0, start) + source.slice(end);
   if (servers.items.length === 1) {
     const key = serversKeyLine(doc, source, configKey);
+    const rest = source.slice(key.end, start) + source.slice(end);
+    const commentsEnd = indentedCommentsEnd(rest, key.indent);
+    const eol = lineEnding(source);
     updated =
-      source.slice(0, key.start) +
-      key.line.replace(
-        /:( #[^\r\n]*)?\r?\n$/,
-        (_match, comment = "") => `: {}${comment}${lineEnding(source)}`,
-      ) +
-      source.slice(key.end, start) +
-      source.slice(end);
+      commentsEnd > 0
+        ? source.slice(0, key.end) +
+          rest.slice(0, commentsEnd) +
+          " ".repeat(
+            (pair.key as { range: [number, number, number] }).range[0] - start,
+          ) +
+          "{}" +
+          eol +
+          rest.slice(commentsEnd)
+        : source.slice(0, key.start) +
+          key.line.replace(
+            /:( #[^\r\n]*)?\r?\n$/,
+            (_match, comment = "") => `: {}${comment}${eol}`,
+          ) +
+          rest;
   }
-  const expected = {
-    ...(toJSValue(filePath, () => servers.toJS(doc)) as Record<
-      string,
-      unknown
-    >),
-  };
-  delete expected[serverName];
+  const expected = serversWithout(doc, filePath, servers, [serverName]);
   verifyEdit(updated, filePath, configKey.split("."), expected, version);
   writeFileSync(filePath, updated);
 }
@@ -374,16 +462,16 @@ export function writeYamlConfig(
 
   const original = existsSync(filePath) ? readFileSync(filePath, "utf-8") : "";
   const keyPath = configKey.split(".");
-  const before = getNestedValue(
-    parseYamlValue(original, filePath, version) ?? {},
-    configKey,
+  const incoming = getNestedValue(config, configKey) as ConfigFile;
+  const doc = parseSource(original, filePath, version);
+  const expected = serversWithout(
+    doc,
+    filePath,
+    getServersNode(doc, filePath, configKey),
+    Object.keys(incoming),
   );
-  const expected: Record<string, unknown> = {
-    ...(before && typeof before === "object" ? before : {}),
-  };
 
   let updated = original;
-  const incoming = getNestedValue(config, configKey) as ConfigFile;
   for (const [name, entry] of Object.entries(incoming)) {
     updated = upsertServer(updated, filePath, configKey, name, entry, version);
     expected[name] = entry;
