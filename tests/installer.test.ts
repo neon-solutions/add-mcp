@@ -11,6 +11,8 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
+  statSync,
+  chmodSync,
   existsSync,
   readFileSync,
   writeFileSync,
@@ -907,6 +909,35 @@ test("installServerForAgent - OpenClaw refuses an invalid OPENCLAW_PROFILE and w
   assert.strictEqual(result.success, false);
   assert.match(result.error ?? "", /OPENCLAW_PROFILE "\.\.\/escape"/);
   assert.deepStrictEqual(readdirSync(openClawHome), []);
+});
+
+test("installServerForAgent - OpenClaw keeps a new openclaw.json private and leaves existing modes", () => {
+  const openClawHome = createTempDir();
+  const server = { type: "http", url: "https://mcp.example.com/mcp" } as const;
+  const install = (vars: OpenClawEnv) =>
+    withOpenClawEnv(vars, () =>
+      installServerForAgent("example", server, "openclaw", {
+        local: false,
+        cwd: createTempDir(),
+      }),
+    );
+
+  assert.ok(install({ OPENCLAW_HOME: openClawHome }).success);
+  const stateDir = join(openClawHome, ".openclaw");
+  assert.strictEqual(statSync(stateDir).mode & 0o777, 0o700);
+  assert.strictEqual(
+    statSync(join(stateDir, "openclaw.json")).mode & 0o777,
+    0o600,
+  );
+
+  const shared = createTempDir();
+  chmodSync(shared, 0o755);
+  const existing = join(shared, "openclaw.json");
+  writeFileSync(existing, "{}\n");
+  chmodSync(existing, 0o644);
+  assert.ok(install({ OPENCLAW_CONFIG_PATH: existing }).success);
+  assert.strictEqual(statSync(shared).mode & 0o777, 0o755);
+  assert.strictEqual(statSync(existing).mode & 0o777, 0o644);
 });
 
 test("installServerForAgent - OpenClaw writes mcp.servers and keeps the rest of openclaw.json", () => {

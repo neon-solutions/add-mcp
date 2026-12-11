@@ -478,7 +478,9 @@ export function installServerForAgent(
     }
 
     const dir = dirname(configPath);
-    if (!existsSync(dir)) {
+    const createdDir = !existsSync(dir);
+    const createdFile = !existsSync(configPath);
+    if (createdDir) {
       mkdirSync(dir, { recursive: true });
     }
 
@@ -495,6 +497,17 @@ export function installServerForAgent(
     if (agentType === "fx") {
       chmodSync(dirname(configPath), 0o700);
       chmodSync(configPath, 0o600);
+    }
+
+    // OpenClaw creates its state directory 0700 and openclaw.json 0600. Its
+    // config path can be any file, so leave existing files and directories as they are.
+    if (agentType === "openclaw") {
+      if (createdDir) {
+        chmodSync(dir, 0o700);
+      }
+      if (createdFile) {
+        chmodSync(configPath, 0o600);
+      }
     }
 
     // Claude Code expresses auto-approval as permission rules in a separate
