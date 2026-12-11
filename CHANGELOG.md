@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- fix `upsertServer`, `installServer`, and `add-mcp sync` writing remote servers into Claude Desktop's `claude_desktop_config.json`, which only takes stdio servers. Installs to an agent that doesn't support the server's transport now fail without touching the file, and `sync` lists those targets as skipped.
+- `add-mcp <url> -y` skips agents that don't support the server's transport when it picks the agents itself, as `--all` does, instead of exiting 1. `-a claude-desktop` with a URL still fails.
+
 ## [2.8.0] - 2026-12-11
 
 - fix the server name `find` picks for registry entries without a title. Only a leading `com.` is now removed, so `com.intercom/mcp` installs as `intercom` instead of `inter`, and `io.github.commerce/tool` as `io-github-commerce-tool` instead of `io-github-merce-tool`. A server installed under the old name stays in your config; reinstalling adds a second entry under the new name, so remove the old one with `add-mcp remove`.

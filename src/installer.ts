@@ -18,6 +18,9 @@ import {
   agents,
   githubCopilotCliProjectConfigKey,
   isMcpServerEntry,
+  isTransportSupported,
+  serverTransport,
+  unsupportedTransportError,
 } from "./agents.js";
 import {
   readConfig,
@@ -460,6 +463,14 @@ export function installServerForAgent(
           error: invalidBearerTokenEnvMessage(serverConfig.bearerTokenEnv),
         };
       }
+    }
+    const transport = serverTransport(serverConfig);
+    if (!isTransportSupported(agentType, transport)) {
+      return {
+        success: false,
+        path: configPath,
+        error: unsupportedTransportError(agentType, transport),
+      };
     }
 
     // Strip optional fields the agent can't represent, then transform the

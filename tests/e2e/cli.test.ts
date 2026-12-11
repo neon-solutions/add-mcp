@@ -1000,6 +1000,65 @@ test("E2E CLI: stdio server to claude-desktop succeeds", () => {
   assert.strictEqual(server.command, "npx");
 });
 
+test("E2E CLI: global -y with no detected agents skips claude-desktop for a remote server", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const result = runCli(
+    ["https://mcp.example.com/mcp", "-g", "-y", "--name", "example"],
+    projectDir,
+    homeDir,
+  );
+
+  if (result.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`,
+    );
+  }
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.match(output, /none detected/);
+  assert.match(output, /Skipping agents.*Claude Desktop/);
+  assert.strictEqual(existsSync(claudeDesktopConfigPath(homeDir)), false);
+
+  const cursor = JSON.parse(
+    readFileSync(join(homeDir, ".cursor", "mcp.json"), "utf-8"),
+  );
+  assert.strictEqual(
+    cursor.mcpServers.example.url,
+    "https://mcp.example.com/mcp",
+  );
+});
+
+test("E2E CLI: global -y skips detected claude-desktop for a remote server", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  mkdirSync(join(homeDir, ".cursor"), { recursive: true });
+  mkdirSync(dirname(claudeDesktopConfigPath(homeDir)), { recursive: true });
+
+  const result = runCli(
+    ["https://mcp.example.com/mcp", "-g", "-y", "--name", "example"],
+    projectDir,
+    homeDir,
+  );
+
+  if (result.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`,
+    );
+  }
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.match(output, /Skipping agents.*Claude Desktop/);
+  assert.strictEqual(existsSync(claudeDesktopConfigPath(homeDir)), false);
+
+  const cursor = JSON.parse(
+    readFileSync(join(homeDir, ".cursor", "mcp.json"), "utf-8"),
+  );
+  assert.strictEqual(
+    cursor.mcpServers.example.url,
+    "https://mcp.example.com/mcp",
+  );
+});
+
 test("E2E CLI: remote server to antigravity succeeds with serverUrl config", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();
@@ -1815,6 +1874,98 @@ test("sync: command-array fx args match Cursor args on global sync", () => {
   assert.ok(cursorConfig.mcpServers.pg, "Cursor should rename to pg");
   assert.strictEqual(cursorConfig.mcpServers.postgres, undefined);
   assert.ok(fxConfig.mcp.pg, "fx should keep pg");
+});
+
+test("sync: global sync skips remote servers for stdio-only Claude Desktop", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+
+  mkdirSync(join(homeDir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(homeDir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: { neon: { url: "https://mcp.neon.tech/mcp" } },
+    }),
+  );
+  const desktopPath = claudeDesktopConfigPath(homeDir);
+  mkdirSync(dirname(desktopPath), { recursive: true });
+  const desktopOriginal = JSON.stringify({
+    mcpServers: { pg: { command: "npx", args: ["-y", "mcp-server-postgres"] } },
+  });
+  writeFileSync(desktopPath, desktopOriginal);
+
+  const result = runCli(["sync", "-g", "-y"], projectDir, homeDir);
+
+  if (result.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`,
+    );
+  }
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.match(output, /Skipped \(unsupported transport\)/);
+  assert.match(output, /Claude Desktop: neon \(.*\) uses http/);
+  assert.doesNotMatch(output, /Failed to/);
+
+  assert.strictEqual(readFileSync(desktopPath, "utf-8"), desktopOriginal);
+  const cursor = JSON.parse(
+    readFileSync(join(homeDir, ".cursor", "mcp.json"), "utf-8"),
+  );
+  assert.deepStrictEqual(Object.keys(cursor.mcpServers).sort(), ["neon", "pg"]);
+  assert.strictEqual(cursor.mcpServers.pg.command, "npx");
+});
+
+test("sync: does not rename a remote entry in Claude Desktop's config", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+
+  mkdirSync(join(homeDir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(homeDir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: { neon: { url: "https://mcp.neon.tech/mcp" } },
+    }),
+  );
+  const desktopPath = claudeDesktopConfigPath(homeDir);
+  mkdirSync(dirname(desktopPath), { recursive: true });
+  const desktopOriginal = JSON.stringify({
+    mcpServers: { "neon-remote": { url: "https://mcp.neon.tech/mcp" } },
+  });
+  writeFileSync(desktopPath, desktopOriginal);
+
+  const result = runCli(["sync", "-g", "-y"], projectDir, homeDir);
+
+  assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.match(output, /Claude Desktop: neon \(.*\) uses http/);
+  assert.doesNotMatch(output, /Failed to/);
+  assert.strictEqual(readFileSync(desktopPath, "utf-8"), desktopOriginal);
+});
+
+test("sync: only unsupported-transport targets leaves configs unchanged", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+
+  mkdirSync(join(homeDir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(homeDir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: { neon: { url: "https://mcp.neon.tech/mcp" } },
+    }),
+  );
+  const desktopPath = claudeDesktopConfigPath(homeDir);
+  mkdirSync(dirname(desktopPath), { recursive: true });
+  writeFileSync(desktopPath, JSON.stringify({ mcpServers: {} }));
+
+  const result = runCli(["sync", "-g"], projectDir, homeDir);
+
+  assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.match(output, /Skipped \(unsupported transport\)/);
+  assert.match(output, /already in sync \(some skipped\)/);
+  assert.doesNotMatch(output, /Proceed with sync/);
+  assert.deepStrictEqual(JSON.parse(readFileSync(desktopPath, "utf-8")), {
+    mcpServers: {},
+  });
 });
 
 test("sync: renames servers to canonical name across agents with -y", () => {

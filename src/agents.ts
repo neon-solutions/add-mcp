@@ -1765,6 +1765,23 @@ export function isTransportSupported(
   return agents[agentType].supportedTransports.includes(transport);
 }
 
+export function serverTransport(
+  config: McpServerConfig,
+): "stdio" | "sse" | "http" {
+  return config.url ? (config.type ?? "http") : "stdio";
+}
+
+export function unsupportedTransportError(
+  agentType: AgentType,
+  transport: "stdio" | "sse" | "http",
+): string {
+  const agent = agents[agentType];
+  const error = `${agent.displayName} doesn't support ${transport} transport`;
+  return agent.unsupportedTransportMessage
+    ? `${error}. ${agent.unsupportedTransportMessage}`
+    : error;
+}
+
 export function buildAgentSelectionChoices(options: {
   availableAgents: AgentType[];
   detectedAgents: AgentType[];

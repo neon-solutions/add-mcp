@@ -10,6 +10,7 @@ import {
   agents,
   getAgentTypes,
   isTransportSupported,
+  serverTransport,
   detectProjectAgents,
   detectGlobalAgents,
   supportsProjectConfig,
@@ -1215,6 +1216,11 @@ async function runSyncCommand(options: Options): Promise<void> {
   const renames: SyncRename[] = [];
   const additions: SyncAddition[] = [];
   const skipped: SyncGroup[] = [];
+  const incompatible: Array<{
+    group: SyncGroup;
+    agentType: AgentType;
+    transport: "stdio" | "sse" | "http";
+  }> = [];
 
   for (const group of groups) {
     if (group.hasConflict) {
@@ -1223,10 +1229,17 @@ async function runSyncCommand(options: Options): Promise<void> {
     }
 
     const presentAgents = new Set(group.entries.map((e) => e.agentType));
+    const transport = serverTransport(
+      buildServerConfigFromStored(group.canonicalConfig),
+    );
 
     // Find renames (agents that have this server under a different name)
     for (const entry of group.entries) {
       if (entry.serverName !== group.canonicalName) {
+        if (!isTransportSupported(entry.agentType, transport)) {
+          incompatible.push({ group, agentType: entry.agentType, transport });
+          continue;
+        }
         renames.push({
           group,
           agentType: entry.agentType,
@@ -1237,8 +1250,11 @@ async function runSyncCommand(options: Options): Promise<void> {
 
     // Find agents that are missing this server
     for (const agentType of detectedAgentTypes) {
-      if (!presentAgents.has(agentType)) {
+      if (presentAgents.has(agentType)) continue;
+      if (isTransportSupported(agentType, transport)) {
         additions.push({ group, agentType });
+      } else {
+        incompatible.push({ group, agentType, transport });
       }
     }
   }
@@ -1278,7 +1294,8 @@ async function runSyncCommand(options: Options): Promise<void> {
     blockedRenames.length === 0 &&
     blockedAdditions.length === 0 &&
     skipped.length === 0 &&
-    !hasCollision
+    !hasCollision &&
+    incompatible.length === 0
   ) {
     if (!hadReadError) {
       p.log.info("All servers are already in sync");
@@ -1353,15 +1370,22 @@ async function runSyncCommand(options: Options): Promise<void> {
     }
   }
 
+  if (incompatible.length > 0) {
+    planLines.push(chalk.yellow("Skipped (unsupported transport):"));
+    for (const i of incompatible) {
+      planLines.push(
+        `  ${agents[i.agentType].displayName}: ${i.group.canonicalName} (${i.group.identity}) uses ${i.transport}`,
+      );
+    }
+  }
+
   if (actionRenames.length === 0 && actionAdditions.length === 0) {
     p.note(planLines.join("\n"), "Sync Plan");
     if (planErrors.length > 0) {
       for (const error of planErrors) p.log.error(error);
       process.exitCode = 1;
     } else if (!hadReadError) {
-      p.log.info(
-        "All servers are already in sync (some skipped due to conflicts)",
-      );
+      p.log.info("All servers are already in sync (some skipped)");
     }
     console.log();
     return;
@@ -1960,6 +1984,9 @@ async function main(target: string | undefined, options: Options) {
   // Track which agents should use local vs global config
   // This starts with detection hints, then is overwritten with the final scope.
   let agentRouting: Map<AgentType, "local" | "global"> = new Map();
+  // --all and -y pick agents for the user, so agents that can't take this
+  // transport are skipped instead of failing the install.
+  let skipUnsupportedAgents = Boolean(options.all);
 
   if (options.agent && options.agent.length > 0) {
     // Resolve specified agents (handling aliases)
@@ -2014,6 +2041,7 @@ async function main(target: string | undefined, options: Options) {
 
     if (detectedAgents.length === 0) {
       if (options.yes) {
+        skipUnsupportedAgents = true;
         if (options.global) {
           targetAgents = allAgentTypes;
           for (const agent of targetAgents) {
@@ -2053,6 +2081,7 @@ async function main(target: string | undefined, options: Options) {
         targetAgents = selected as AgentType[];
       }
     } else if (options.yes) {
+      skipUnsupportedAgents = true;
       targetAgents = detectedAgents;
       const agentNames = detectedAgents
         .map((a) => chalk.cyan(agents[a].displayName))
@@ -2110,8 +2139,7 @@ async function main(target: string | undefined, options: Options) {
       .map((a) => agents[a].unsupportedTransportMessage)
       .filter(Boolean);
 
-    if (options.all) {
-      // --all flag: warn but continue with supported agents
+    if (skipUnsupportedAgents) {
       p.log.warn(
         `Skipping agents that don't support ${requiredTransport} transport: ${unsupportedNames}`,
       );

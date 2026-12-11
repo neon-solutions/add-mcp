@@ -81,7 +81,7 @@ Options match the [2.6.1 CLI source](https://github.com/neon-solutions/add-mcp/b
 
 Local servers (npm packages, commands) always use **stdio** transport. add-mcp maps the transport into each agent’s native shape: Cursor remote entries omit `type`, while OpenCode uses `local` or `remote` ([agent transforms](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/src/agents.ts)).
 
-Claude Desktop accepts only stdio through its config file; add remote servers through the app’s Settings → Connectors instead. If a selected agent cannot accept the transport, the CLI fails before installing. With `--all`, it warns and skips unsupported agents instead.
+Claude Desktop accepts only stdio through its config file; add remote servers through the app’s Settings → Connectors instead. If an agent you name with `-a` or select in the prompt cannot accept the transport, the CLI fails before installing. When `--all` or `-y` picks the agents, it warns and skips unsupported agents instead.
 
 ## Capability-gated fields
 
