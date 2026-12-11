@@ -195,7 +195,7 @@ test("supportsProjectConfig - returns false for global-only agents", () => {
   assert.strictEqual(supportsProjectConfig("hermes"), false);
 });
 
-test("getProjectCapableAgents returns 18 agents", () => {
+test("getProjectCapableAgents returns 19 agents", () => {
   const projectAgents = getProjectCapableAgents();
   assert.strictEqual(projectAgents.length, 19);
   assert.ok(projectAgents.includes("amp"));
