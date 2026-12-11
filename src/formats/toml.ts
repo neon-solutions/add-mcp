@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { dirname } from "path";
 import * as TOML from "smol-toml";
 import type { ConfigFile } from "../types.js";
-import { deepMerge, dropReplacedServers } from "./utils.js";
+import { configKeyPath, deepMerge, dropReplacedServers } from "./utils.js";
 
 export function readTomlConfig(filePath: string): ConfigFile {
   if (!existsSync(filePath)) {
@@ -56,7 +56,7 @@ export function removeTomlConfigKey(
   }
 
   const existing = readTomlConfig(filePath);
-  const keys = configKey.split(".");
+  const keys = configKeyPath(configKey);
   let current: unknown = existing;
   for (const key of keys) {
     if (current && typeof current === "object" && key in current) {

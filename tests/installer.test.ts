@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildServerConfig,
+  getConfigPath,
   installServer,
   installServerForAgent,
   updateGitignoreWithPaths,
@@ -604,6 +605,81 @@ test("installServerForAgent - Mastra Code stdio omits type", () => {
   });
   assert.ok(!("type" in server));
   assert.ok(!("url" in server));
+});
+
+test("getConfigPath - Amp reads XDG_CONFIG_HOME on each call", () => {
+  const saved = process.env.XDG_CONFIG_HOME;
+  const xdgDir = createTempDir();
+  try {
+    process.env.XDG_CONFIG_HOME = xdgDir;
+    assert.strictEqual(
+      getConfigPath(agents.amp),
+      join(xdgDir, "amp", "settings.json"),
+    );
+  } finally {
+    if (saved === undefined) {
+      delete process.env.XDG_CONFIG_HOME;
+    } else {
+      process.env.XDG_CONFIG_HOME = saved;
+    }
+  }
+});
+
+test("installServerForAgent - Amp writes the amp.mcpServers key and drops timeout and scopes", () => {
+  const tempDir = createTempDir();
+  const result = installRemoteWith("amp", tempDir, {
+    oauthScopes: ["read"],
+    timeout: 12000,
+  });
+  assert.ok(result.success);
+  assert.deepStrictEqual(result.droppedFields, ["timeout", "scopes"]);
+
+  const saved = readJsonConfig(join(tempDir, ".amp", "settings.json"));
+  assert.deepStrictEqual(saved, {
+    "amp.mcpServers": { example: { url: "https://mcp.example.com/mcp" } },
+  });
+});
+
+test("installServerForAgent - Amp stdio and sse entries carry no transport field", () => {
+  const tempDir = createTempDir();
+  const options = { local: true, cwd: tempDir };
+  assert.ok(
+    installServerForAgent(
+      "postgres",
+      {
+        command: "npx",
+        args: ["-y", "mcp-server-postgres"],
+        env: { DATABASE_URL: "postgres://localhost/test" },
+      },
+      "amp",
+      options,
+    ).success,
+  );
+  assert.ok(
+    installServerForAgent(
+      "legacy",
+      {
+        type: "sse",
+        url: "https://mcp.example.com/sse",
+        headers: { Authorization: "Bearer token" },
+      },
+      "amp",
+      options,
+    ).success,
+  );
+
+  const saved = readJsonConfig(join(tempDir, ".amp", "settings.json"));
+  assert.deepStrictEqual(saved["amp.mcpServers"], {
+    postgres: {
+      command: "npx",
+      args: ["-y", "mcp-server-postgres"],
+      env: { DATABASE_URL: "postgres://localhost/test" },
+    },
+    legacy: {
+      url: "https://mcp.example.com/sse",
+      headers: { Authorization: "Bearer token" },
+    },
+  });
 });
 
 test("installServerForAgent - Junie drops both timeout and scopes", () => {
