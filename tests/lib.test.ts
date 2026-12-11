@@ -1560,10 +1560,12 @@ for (const [label, content] of [
   ["non-object JSON", '["keep-me"]\n'],
   ["malformed JSON", '{ "permissions": '],
   ["non-object permissions", '{ "permissions": ["keep-me"] }\n'],
+  ["null permissions", '{ "permissions": null }\n'],
   [
     "non-array permissions.allow",
     '{ "permissions": { "allow": "Bash(ls)" } }\n',
   ],
+  ["null permissions.allow", '{ "permissions": { "allow": null } }\n'],
 ] as const) {
   await test(`claude-code auto-approve refuses ${label} settings and writes nothing`, () => {
     const dir = createTempDir();

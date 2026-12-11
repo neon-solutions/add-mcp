@@ -269,7 +269,8 @@ function buildClaudeCodeAutoApprovalSettings(
   tools: string[],
 ): Record<string, unknown> {
   const settings = readJsonObject(settingsPath);
-  const permissions = settings.permissions ?? {};
+  const permissions =
+    settings.permissions === undefined ? {} : settings.permissions;
   if (!isJsonObject(permissions)) {
     throw new Error(`${settingsPath}: "permissions" must be a JSON object`);
   }
@@ -294,7 +295,11 @@ function gooseNonMcpExtensionError(
     readConfig(configPath, agents.goose.format),
     configKey,
   );
-  const entry = isJsonObject(existing) ? existing[serverName] : undefined;
+  const entry =
+    isJsonObject(existing) &&
+    Object.prototype.hasOwnProperty.call(existing, serverName)
+      ? existing[serverName]
+      : undefined;
   if (entry === undefined || isMcpServerEntry("goose", entry)) {
     return null;
   }

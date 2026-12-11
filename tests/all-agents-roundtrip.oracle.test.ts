@@ -14,13 +14,18 @@ Laws:
   layouts without losing existing server configs and rewrites JSONC to strict
   JSON.
 - A3, Claude Code `autoApproveTools` merges permissions into
-  `.claude/settings.local.json` idempotently while keeping unrelated settings.
+  `.claude/settings.local.json` idempotently while keeping unrelated settings,
+  and refuses malformed or non-object settings without touching either file.
+- A4, Goose non-MCP extensions (`builtin`, `platform`, `frontend`) are excluded
+  from `listInstalledServers`, untouched by `removeServer`, and protected from
+  overwrite by `upsertServer`, while MCP extensions and non-Goose agents behave
+  normally.
+- A5, Claude Code global installs write `~/.claude.json` without `~/.claude/`
+  and round-trip cleanly through `listInstalledServers` and `removeServer`.
 
 Limits. Excludes known bugs tracked in GitHub issues:
 - #155: `upsertServer("claude-desktop", remote)` transport enforcement.
 - #158: UTF-8 BOM and `}` on Copilot CLI.
-- #159: `claude-code` global round-trip without `~/.claude/`, Goose `builtin`
-  extensions, Claude Code non-object settings file overwrite.
 `fx` rejects literal `Authorization` headers by design, so non-Authorization
 headers are generated for remote header checks.
 */
@@ -197,7 +202,7 @@ oracleProperty({
     authority:
       "README.md agent table and web/content/docs/03-sdk/01-reference.mdx SDK contract across all supported agents.",
     limits:
-      "Uses project scope for project-capable agents and global scope for global-only agents. Excludes literal Authorization headers (rejected by fx by design) and known issues #155/#158/#159.",
+      "Uses project scope for project-capable agents and global scope for global-only agents. Excludes literal Authorization headers (rejected by fx by design) and known issues #155/#158.",
   },
   histories: {
     arbitrary: rtArbitrary,
@@ -552,36 +557,69 @@ oracleProperty({
   ],
 });
 
-// A3: Claude Code autoApproveTools idempotent merge
+// A3: Claude Code autoApproveTools idempotent merge & bad-settings refusal
+type SettingsKind =
+  | "absent"
+  | "valid-existing"
+  | "non-object-array"
+  | "malformed-json"
+  | "non-object-permissions"
+  | "null-permissions"
+  | "non-array-allow";
+
 interface AutoApproveHistory {
-  readonly existingSettings: boolean;
+  readonly settingsKind: SettingsKind;
   readonly tools: ReadonlyArray<string>;
 }
 
 const AA_STATES = {
   fresh: "settings.local.json created",
   merged: "existing settings.local.json preserved and merged",
+  refusedInvalid: "invalid settings.local.json refused without touching files",
 } as const;
 
+const INVALID_SETTINGS_CONTENT: Readonly<
+  Partial<Record<SettingsKind, string>>
+> = {
+  "non-object-array": '["keep-me"]\n',
+  "malformed-json": '{ "permissions": ',
+  "non-object-permissions": '{ "permissions": ["keep-me"] }\n',
+  "null-permissions": '{ "permissions": null }\n',
+  "non-array-allow": '{ "permissions": { "allow": "Bash(ls)" } }\n',
+};
+
+function isValidSettingsKind(kind: SettingsKind): boolean {
+  return kind === "absent" || kind === "valid-existing";
+}
+
 oracleProperty({
-  id: "A3 Claude Code autoApproveTools merges permissions idempotently",
+  id: "A3 Claude Code autoApproveTools merges valid settings and refuses invalid ones",
   owns: ["src/installer.ts#installServerForAgent"],
   law: {
     statement:
-      "Upserting a Claude Code server with autoApproveTools twice merges mcp__<server>__<tool> rules into .claude/settings.local.json without duplicating entries or dropping existing settings keys or existing allow rules.",
-    authority: "tests/installer.test.ts Claude Code autoApproveTools tests.",
+      "Upserting a Claude Code server with autoApproveTools twice merges mcp__<server>__<tool> rules into .claude/settings.local.json idempotently without dropping existing keys or rules; when settings.local.json has malformed JSON, a non-object root, a non-object/null permissions field, or a non-array permissions.allow field, upsertServer fails naming the file and leaves both settings.local.json and .mcp.json unchanged.",
+    authority:
+      "tests/installer.test.ts and tests/lib.test.ts Claude Code autoApproveTools tests (issue #159).",
     limits:
-      "Valid JSON object settings files only (non-object settings bug tracked in issue #159).",
+      "Covers parse and shape failures before writing; does not cover post-write I/O errors.",
   },
   histories: {
     arbitrary: fc.record<AutoApproveHistory>({
-      existingSettings: fc.boolean(),
+      settingsKind: fc.constantFrom<SettingsKind>(
+        "absent",
+        "valid-existing",
+        "non-object-array",
+        "malformed-json",
+        "non-object-permissions",
+        "null-permissions",
+        "non-array-allow",
+      ),
       tools: fc.uniqueArray(fc.constantFrom("query", "describe", "run_sql"), {
         minLength: 1,
         maxLength: 3,
       }),
     }),
-    runs: 12,
+    runs: 20,
     fixedSeeds: [20261210],
     bases: 1,
     states: Object.values(AA_STATES),
@@ -590,29 +628,78 @@ oracleProperty({
       {
         name: "create fresh settings.local.json",
         enters: [AA_STATES.fresh],
-        build: () => ({ existingSettings: false, tools: ["query", "run_sql"] }),
+        build: () => ({
+          settingsKind: "absent" as const,
+          tools: ["query", "run_sql"],
+        }),
       },
       {
         name: "merge into existing settings.local.json",
         enters: [AA_STATES.merged],
-        build: () => ({ existingSettings: true, tools: ["query"] }),
+        build: () => ({
+          settingsKind: "valid-existing" as const,
+          tools: ["query"],
+        }),
+      },
+      {
+        name: "refuse non-object settings.local.json",
+        enters: [AA_STATES.refusedInvalid],
+        build: () => ({
+          settingsKind: "non-object-array" as const,
+          tools: ["query"],
+        }),
+      },
+      {
+        name: "refuse null permissions in settings.local.json",
+        enters: [AA_STATES.refusedInvalid],
+        build: () => ({
+          settingsKind: "null-permissions" as const,
+          tools: ["query"],
+        }),
       },
     ],
   },
   resolve: (h) => h,
   model: (h) => {
+    if (!isValidSettingsKind(h.settingsKind)) {
+      return {
+        ok: false,
+        errorNamesSettings: true,
+        settingsUnchanged: true,
+        mcpJsonCreated: false,
+        themeKept: true,
+        allow: [] as Array<string>,
+      };
+    }
     const added = h.tools.map((t) => `mcp__neon__${t}`);
     const allow = (
-      h.existingSettings ? ["Bash(git status)", ...added] : added
+      h.settingsKind === "valid-existing"
+        ? ["Bash(git status)", ...added]
+        : added
     ).sort();
-    return { allow };
+    return {
+      ok: true,
+      errorNamesSettings: false,
+      settingsUnchanged: false,
+      mcpJsonCreated: true,
+      themeKept: true,
+      allow,
+    };
   },
-  reached: (h) => [h.existingSettings ? AA_STATES.merged : AA_STATES.fresh],
+  reached: (h) => [
+    h.settingsKind === "absent"
+      ? AA_STATES.fresh
+      : h.settingsKind === "valid-existing"
+        ? AA_STATES.merged
+        : AA_STATES.refusedInvalid,
+  ],
   driver: async (plan, observe) => {
     const cwd = mkdtempSync(join(tmpdir(), "add-mcp-cc-aa-oracle-"));
     try {
       const settingsPath = join(cwd, ".claude", "settings.local.json");
-      if (plan.existingSettings) {
+      const mcpJsonPath = join(cwd, ".mcp.json");
+      const invalidContent = INVALID_SETTINGS_CONTENT[plan.settingsKind];
+      if (plan.settingsKind === "valid-existing") {
         mkdirSync(join(cwd, ".claude"), { recursive: true });
         writeFileSync(
           settingsPath,
@@ -625,6 +712,9 @@ oracleProperty({
             2,
           ),
         );
+      } else if (invalidContent !== undefined) {
+        mkdirSync(join(cwd, ".claude"), { recursive: true });
+        writeFileSync(settingsPath, invalidContent);
       }
       const cfg: McpServerConfig = {
         type: "http",
@@ -632,6 +722,19 @@ oracleProperty({
         autoApproveTools: [...plan.tools],
       };
       const r1 = upsertServer("claude-code", "neon", cfg, { local: true, cwd });
+      if (!isValidSettingsKind(plan.settingsKind)) {
+        observe("aa", {
+          ok: r1.success,
+          errorNamesSettings: Boolean(r1.error?.includes(settingsPath)),
+          settingsUnchanged:
+            existsSync(settingsPath) &&
+            readFileSync(settingsPath, "utf-8") === invalidContent,
+          mcpJsonCreated: existsSync(mcpJsonPath),
+          themeKept: true,
+          allow: [],
+        });
+        return;
+      }
       const r2 = upsertServer("claude-code", "neon", cfg, { local: true, cwd });
       const parsed = existsSync(settingsPath)
         ? (JSON.parse(readFileSync(settingsPath, "utf-8")) as Record<
@@ -647,7 +750,13 @@ oracleProperty({
         .sort();
       observe("aa", {
         ok: r1.success && r2.success,
-        themeKept: plan.existingSettings ? parsed.theme === "dark" : true,
+        errorNamesSettings: false,
+        settingsUnchanged: false,
+        mcpJsonCreated: existsSync(mcpJsonPath),
+        themeKept:
+          plan.settingsKind === "valid-existing"
+            ? parsed.theme === "dark"
+            : true,
         allow,
       });
     } finally {
@@ -662,8 +771,8 @@ oracleProperty({
         "autoApprove merge",
         "A3 Claude Code autoApproveTools",
         actual,
-        { ok: true, themeKept: true, allow: expected.allow },
-        "Claude Code autoApproveTools did not merge idempotently",
+        expected,
+        "Claude Code autoApproveTools deviated from contract",
       ) ?? pass
     );
   },
@@ -684,6 +793,349 @@ oracleProperty({
                     "mcp__neon__query",
                     "mcp__neon__query",
                   ],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "non-object settings file silently overwritten",
+      law: "A3 Claude Code autoApproveTools",
+      history: { constructed: "refuse non-object settings.local.json" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "aa"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  ok: true,
+                  settingsUnchanged: false,
+                  mcpJsonCreated: true,
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+// A4: Goose non-MCP extension isolation
+type GooseNonMcpType = "builtin" | "platform" | "frontend";
+
+interface GooseExtensionHistory {
+  readonly extName: string;
+  readonly extType: GooseNonMcpType;
+  readonly mcpName: string;
+}
+
+const GOOSE_EXT_STATES = {
+  builtin: "Goose builtin extension protected",
+  platform: "Goose platform extension protected",
+  frontend: "Goose frontend extension protected",
+} as const;
+
+oracleProperty({
+  id: "A4 Goose non-MCP extensions are hidden from list and protected from upsert and remove",
+  owns: [
+    "src/agents.ts#isMcpServerEntry",
+    "src/reader.ts#readServersForAgent",
+    "src/lib.ts#upsertServer",
+    "src/lib.ts#removeServer",
+    "src/installer.ts#installServerForAgent",
+  ],
+  law: {
+    statement:
+      "Goose extensions with type builtin, platform, or frontend are omitted from listInstalledServers, ignored by removeServer (removed: false, YAML unchanged), and rejected by upsertServer (success: false, YAML unchanged), while Goose MCP entries still list, update, and remove, and non-Goose agents still list entries with type builtin.",
+    authority:
+      "tests/lib.test.ts Goose builtin/platform/frontend tests (issue #159).",
+    limits: "Covers Goose extension types builtin, platform, and frontend.",
+  },
+  histories: {
+    arbitrary: fc.record<GooseExtensionHistory>({
+      extName: fc.constantFrom("developer", "memory", "todo", "ui"),
+      extType: fc.constantFrom<GooseNonMcpType>(
+        "builtin",
+        "platform",
+        "frontend",
+      ),
+      mcpName: fc.constantFrom("neon", "github", "stripe"),
+    }),
+    runs: 15,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(GOOSE_EXT_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "Goose builtin extension",
+        enters: [GOOSE_EXT_STATES.builtin],
+        build: () => ({
+          extName: "developer",
+          extType: "builtin" as const,
+          mcpName: "neon",
+        }),
+      },
+      {
+        name: "Goose platform extension",
+        enters: [GOOSE_EXT_STATES.platform],
+        build: () => ({
+          extName: "todo",
+          extType: "platform" as const,
+          mcpName: "github",
+        }),
+      },
+      {
+        name: "Goose frontend extension",
+        enters: [GOOSE_EXT_STATES.frontend],
+        build: () => ({
+          extName: "ui",
+          extType: "frontend" as const,
+          mcpName: "stripe",
+        }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => ({
+    listedNames: [h.mcpName],
+    removeNonMcp: { success: true, removed: false },
+    upsertNonMcpOk: false,
+    yamlUnchangedAfterProtectedOps: true,
+    removeMcpRemoved: true,
+    nonMcpStillInYaml: true,
+    cursorListsBuiltinType: true,
+  }),
+  reached: (h) => [
+    h.extType === "builtin"
+      ? GOOSE_EXT_STATES.builtin
+      : h.extType === "platform"
+        ? GOOSE_EXT_STATES.platform
+        : GOOSE_EXT_STATES.frontend,
+  ],
+  driver: async (plan, observe) => {
+    const goosePath = agents.goose.configPath;
+    const cwd = mkdtempSync(join(tmpdir(), "add-mcp-goose-ext-oracle-"));
+    const initialYaml = [
+      "extensions:",
+      `  ${plan.extName}:`,
+      "    enabled: true",
+      `    type: ${plan.extType}`,
+      `    name: ${plan.extName}`,
+      `  ${plan.mcpName}:`,
+      "    enabled: true",
+      "    type: streamable_http",
+      `    name: ${plan.mcpName}`,
+      `    uri: https://${plan.mcpName}.example.test/mcp`,
+      "",
+    ].join("\n");
+    try {
+      mkdirSync(join(goosePath, ".."), { recursive: true });
+      writeFileSync(goosePath, initialYaml);
+
+      const [goose] = await listInstalledServers({
+        global: true,
+        agents: ["goose"],
+      });
+      const rmExt = removeServer("goose", plan.extName);
+      const upExt = upsertServer("goose", plan.extName, {
+        type: "http",
+        url: "https://overwrite.example.test/mcp",
+      });
+      const yamlAfterProtected = readFileSync(goosePath, "utf-8");
+      const rmMcp = removeServer("goose", plan.mcpName);
+      const yamlAfterMcpRemove = readFileSync(goosePath, "utf-8");
+
+      mkdirSync(join(cwd, ".cursor"), { recursive: true });
+      writeFileSync(
+        join(cwd, ".cursor", "mcp.json"),
+        JSON.stringify({
+          mcpServers: {
+            x: { type: "builtin", url: "https://x.example.test/mcp" },
+          },
+        }),
+      );
+      const [cursor] = await listInstalledServers({
+        agents: ["cursor"],
+        cwd,
+      });
+
+      observe("gooseExt", {
+        listedNames: (goose?.servers ?? []).map((s) => s.serverName),
+        removeNonMcp: { success: rmExt.success, removed: rmExt.removed },
+        upsertNonMcpOk: upExt.success,
+        yamlUnchangedAfterProtectedOps: yamlAfterProtected === initialYaml,
+        removeMcpRemoved: rmMcp.removed,
+        nonMcpStillInYaml: yamlAfterMcpRemove.includes(`${plan.extName}:`),
+        cursorListsBuiltinType: (cursor?.servers ?? []).some(
+          (s) => s.serverName === "x",
+        ),
+      });
+    } finally {
+      rmSync(goosePath, { force: true });
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "gooseExt")?.value;
+    return (
+      differs(
+        "Goose non-MCP extensions",
+        "A4 Goose non-MCP extension isolation",
+        actual,
+        expected,
+        "Goose non-MCP extension isolation violated",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "Goose builtin leaked into listInstalledServers",
+      law: "A4 Goose non-MCP extension isolation",
+      history: { constructed: "Goose builtin extension" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "gooseExt"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  listedNames: ["developer", "neon"],
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+// A5: Claude Code global detection via ~/.claude.json without ~/.claude/
+interface ClaudeGlobalHistory {
+  readonly serverName: string;
+  readonly url: string;
+}
+
+const CLAUDE_GLOBAL_STATES = {
+  fileOnly: "global install detected from ~/.claude.json without ~/.claude/",
+} as const;
+
+oracleProperty({
+  id: "A5 Claude Code global install round-trips via ~/.claude.json without ~/.claude/",
+  owns: [
+    "src/agents.ts#agents",
+    "src/reader.ts#readServersForAgent",
+    "src/lib.ts#upsertServer",
+    "src/lib.ts#removeServer",
+  ],
+  law: {
+    statement:
+      "When neither ~/.claude/ nor ~/.claude.json exists, a global Claude Code upsertServer creates ~/.claude.json without creating ~/.claude/, listInstalledServers({ global: true, agents: ['claude-code'] }) reports detected: true with the server, and removeServer removes it cleanly.",
+    authority: "tests/lib.test.ts claude-code global upsert test (issue #159).",
+    limits: "Runs inside the sandboxed HOME directory.",
+  },
+  histories: {
+    arbitrary: fc.record<ClaudeGlobalHistory>({
+      serverName: fc.constantFrom("neon", "github", "stripe"),
+      url: fc.constantFrom(
+        "https://mcp.neon.tech/mcp",
+        "https://api.github.com/mcp",
+      ),
+    }),
+    runs: 8,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(CLAUDE_GLOBAL_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "global claude-code install with no ~/.claude directory",
+        enters: [CLAUDE_GLOBAL_STATES.fileOnly],
+        build: () => ({
+          serverName: "neon",
+          url: "https://mcp.neon.tech/mcp",
+        }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => ({
+    upsertOk: true,
+    claudeDirExists: false,
+    detected: true,
+    listed: [[h.serverName, h.url]],
+    removed: true,
+    afterRemove: [] as Array<readonly [string, string]>,
+  }),
+  reached: () => [CLAUDE_GLOBAL_STATES.fileOnly],
+  driver: async (plan, observe) => {
+    const home = process.env.HOME!;
+    const claudeDir = join(home, ".claude");
+    const claudeJson = join(home, ".claude.json");
+    rmSync(claudeDir, { recursive: true, force: true });
+    rmSync(claudeJson, { force: true });
+    try {
+      const up = upsertServer(
+        "claude-code",
+        plan.serverName,
+        { type: "http", url: plan.url },
+        { local: false },
+      );
+      const claudeDirExists = existsSync(claudeDir);
+      const [before] = await listInstalledServers({
+        global: true,
+        agents: ["claude-code"],
+      });
+      const rm = removeServer("claude-code", plan.serverName, { local: false });
+      const [after] = await listInstalledServers({
+        global: true,
+        agents: ["claude-code"],
+      });
+      observe("ccGlobal", {
+        upsertOk: up.success,
+        claudeDirExists,
+        detected: Boolean(before?.detected),
+        listed: (before?.servers ?? []).map((s) => [s.serverName, s.identity]),
+        removed: rm.removed,
+        afterRemove: (after?.servers ?? []).map((s) => [
+          s.serverName,
+          s.identity,
+        ]),
+      });
+    } finally {
+      rmSync(claudeDir, { recursive: true, force: true });
+      rmSync(claudeJson, { force: true });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "ccGlobal")?.value;
+    return (
+      differs(
+        "Claude Code global round-trip",
+        "A5 Claude Code global ~/.claude.json detection",
+        actual,
+        expected,
+        "Claude Code global round-trip without ~/.claude/ failed",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "claude-code undetected when ~/.claude/ is absent",
+      law: "A5 Claude Code global ~/.claude.json detection",
+      history: {
+        constructed: "global claude-code install with no ~/.claude directory",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "ccGlobal"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  detected: false,
+                  listed: [],
                 },
               }
             : o,
