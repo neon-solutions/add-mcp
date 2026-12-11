@@ -131,6 +131,49 @@ test("resolveTemplates stops prompting after cancel on first of multiple", async
   assert.strictEqual(promptCount, 1);
 });
 
+test("resolveTemplates inserts $ replacement patterns literally", async () => {
+  const entered = "abc$$def$&ghi$'jkl$`mno";
+  const result = await resolveTemplates("Bearer ${TOKEN}", async () => entered);
+  assert.strictEqual(result.cancelled, false);
+  assert.strictEqual(result.resolved, `Bearer ${entered}`);
+});
+
+test("resolveTemplates does not substitute inside an entered value", async () => {
+  const result = await resolveTemplates("${A}:${B}", async (name) =>
+    name === "A" ? "${B}" : "SECOND",
+  );
+  assert.strictEqual(result.cancelled, false);
+  assert.strictEqual(result.resolved, "${B}:SECOND");
+});
+
+test("resolveTemplates prompts once for a repeated variable", async () => {
+  const asked: string[] = [];
+  const result = await resolveTemplates(
+    "Bearer ${API_KEY}-${API_KEY}/${OTHER}",
+    async (name) => {
+      asked.push(name);
+      return name === "API_KEY" ? "k" : "o";
+    },
+  );
+  assert.deepStrictEqual(asked, ["API_KEY", "OTHER"]);
+  assert.strictEqual(result.resolved, "Bearer k-k/o");
+});
+
+test("resolveTemplates resolves names with regex characters", async () => {
+  const result = await resolveTemplates("${A.B}+${A*}", async (name) =>
+    name === "A.B" ? "1" : "2",
+  );
+  assert.strictEqual(result.resolved, "1+2");
+});
+
+test("resolveTemplates returns the original value when the second prompt is cancelled", async () => {
+  const result = await resolveTemplates("${A}-${B}", async (name) =>
+    name === "A" ? "first" : Symbol("cancel"),
+  );
+  assert.strictEqual(result.cancelled, true);
+  assert.strictEqual(result.resolved, "${A}-${B}");
+});
+
 // hasTemplateVars
 
 test("hasTemplateVars returns false for plain record values", () => {
@@ -188,6 +231,22 @@ test("resolveRecordTemplates passes through record with no templates", async () 
   assert.deepStrictEqual(result.resolved, { KEY: "plain" });
 });
 
+test("resolveRecordTemplates prompts once for a variable used in several values", async () => {
+  const asked: string[] = [];
+  const result = await resolveRecordTemplates(
+    { Authorization: "Bearer ${API_KEY}", "X-Api-Key": "${API_KEY}" },
+    async (name) => {
+      asked.push(name);
+      return "k$&";
+    },
+  );
+  assert.deepStrictEqual(asked, ["API_KEY"]);
+  assert.deepStrictEqual(result.resolved, {
+    Authorization: "Bearer k$&",
+    "X-Api-Key": "k$&",
+  });
+});
+
 // resolveArrayTemplates
 
 test("resolveArrayTemplates resolves templates in array values", async () => {
@@ -219,6 +278,19 @@ test("resolveArrayTemplates passes through array with no templates", async () =>
   );
   assert.strictEqual(result.cancelled, false);
   assert.deepStrictEqual(result.resolved, ["--flag", "value"]);
+});
+
+test("resolveArrayTemplates prompts once for a variable used in several values", async () => {
+  const asked: string[] = [];
+  const result = await resolveArrayTemplates(
+    ["--token", "${TOKEN}", "--again=${TOKEN}"],
+    async (name) => {
+      asked.push(name);
+      return "t";
+    },
+  );
+  assert.deepStrictEqual(asked, ["TOKEN"]);
+  assert.deepStrictEqual(result.resolved, ["--token", "t", "--again=t"]);
 });
 
 testChain.then(() => {

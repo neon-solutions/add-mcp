@@ -24,7 +24,6 @@ Laws:
   isolated `XDG_CONFIG_HOME`.
 
 Limits. Excludes known bugs tracked in GitHub issues:
-- #156: `$` replacement patterns and overlapping placeholders in `resolveTemplates`.
 - #160: quoted command args and path executables with trailing flags.
 - #161: `"com"` substring stripping in `resolveServerName`, prototype keys in
   `resolveTemplateUrl`, and unnamed `named` packageArguments.
@@ -226,53 +225,113 @@ oracleProperty({
 // ---------------------------------------------------------------------------
 // P2: template.ts
 
+type TemplateAnswerKind = "plain" | "dollar-patterns" | "placeholder-text";
+type TemplateCancelAt = "none" | "first" | "second";
+
 interface TemplateHistory {
   readonly vars: ReadonlyArray<string>;
+  readonly secondVars: ReadonlyArray<string>;
   readonly prefix: string;
   readonly suffix: string;
-  readonly cancel: boolean;
+  readonly answerKind: TemplateAnswerKind;
+  readonly cancelAt: TemplateCancelAt;
 }
 
 const P2_STATES = {
   noVars: "string with no template vars",
   singleVar: "single template var",
   multiVar: "multiple distinct template vars",
+  repeatedVar: "repeated template var within one value",
+  sharedAcrossEntries: "variable shared across record and array entries",
+  dollarAnswer: "answer contains $ replacement patterns",
+  placeholderAnswer: "answer contains another ${VAR} placeholder",
   cancelled: "prompt cancelled returns original value",
 } as const;
 
+const templateVarArb = fc.constantFrom("API_KEY", "TOKEN", "HOST", "PORT");
+
 const templateArb = fc.record<TemplateHistory>({
-  vars: fc.uniqueArray(fc.constantFrom("API_KEY", "TOKEN", "HOST", "PORT"), {
-    maxLength: 3,
-  }),
+  vars: fc.array(templateVarArb, { maxLength: 4 }),
+  secondVars: fc.array(templateVarArb, { maxLength: 2 }),
   prefix: fc.constantFrom("Bearer ", "https://", "plain-"),
   suffix: fc.constantFrom("/mcp", ":8080", ""),
-  cancel: fc.boolean(),
+  answerKind: fc.constantFrom<TemplateAnswerKind>(
+    "plain",
+    "dollar-patterns",
+    "placeholder-text",
+  ),
+  cancelAt: fc.constantFrom<TemplateCancelAt>("none", "first", "second"),
 });
 
+function formatTemplateString(
+  prefix: string,
+  vars: ReadonlyArray<string>,
+  suffix: string,
+): string {
+  return vars.length === 0
+    ? `${prefix}static${suffix}`
+    : `${prefix}${vars.map((v) => `\${${v}}`).join("-")}${suffix}`;
+}
+
 function buildTemplateInput(h: TemplateHistory) {
-  const input =
+  const input = formatTemplateString(h.prefix, h.vars, h.suffix);
+  const secondInput = formatTemplateString("x-", h.secondVars, "");
+  const singleUnique = Array.from(new Set(h.vars));
+  const batchUnique = Array.from(new Set([...h.vars, ...h.secondVars]));
+  const values: Record<string, string> = {};
+  for (let i = 0; i < batchUnique.length; i++) {
+    const v = batchUnique[i]!;
+    if (h.answerKind === "dollar-patterns") {
+      values[v] = `val$$${i}$&$'\`${v.toLowerCase()}`;
+    } else if (h.answerKind === "placeholder-text") {
+      const nextVar = batchUnique[i + 1] ?? batchUnique[0]!;
+      values[v] = i === 0 ? `\${${nextVar}}` : `val_${i}_${v.toLowerCase()}`;
+    } else {
+      values[v] = `val_${i}_${v.toLowerCase()}`;
+    }
+  }
+  const placeholder = h.answerKind === "dollar-patterns" ? "SUB$$$&" : "SUB";
+  const cancelIndex =
+    h.cancelAt === "first" ? 0 : h.cancelAt === "second" ? 1 : -1;
+  const singleCancels = cancelIndex >= 0 && singleUnique.length > cancelIndex;
+  const batchCancels = cancelIndex >= 0 && batchUnique.length > cancelIndex;
+  const substitutedSingle =
     h.vars.length === 0
-      ? `${h.prefix}static${h.suffix}`
-      : `${h.prefix}${h.vars.map((v) => `\${${v}}`).join("-")}${h.suffix}`;
-  const values = Object.fromEntries(
-    h.vars.map((v, i) => [v, `val_${i}_${v.toLowerCase()}`]),
-  );
-  const willCancel = h.cancel && h.vars.length > 0;
-  const expectedOutput = willCancel
-    ? input
-    : h.vars.length === 0
       ? input
       : `${h.prefix}${h.vars.map((v) => values[v]!).join("-")}${h.suffix}`;
+  const substitutedSecond =
+    h.secondVars.length === 0
+      ? secondInput
+      : `x-${h.secondVars.map((v) => values[v]!).join("-")}`;
+  const expectedOutput = singleCancels ? input : substitutedSingle;
   const expectedSubstituted =
     h.vars.length === 0
       ? input
-      : `${h.prefix}${h.vars.map(() => "SUB").join("-")}${h.suffix}`;
+      : `${h.prefix}${h.vars.map(() => placeholder).join("-")}${h.suffix}`;
+  const hasRepeatedInSingle = h.vars.length > singleUnique.length;
+  const singleSet = new Set(singleUnique);
+  const hasSharedAcrossEntries = h.secondVars.some((v) => singleSet.has(v));
   return {
     input,
+    secondInput,
     vars: h.vars,
+    singleUnique,
+    batchUnique,
     values,
-    willCancel,
+    placeholder,
+    answerKind: h.answerKind,
+    cancelIndex,
+    singleCancels,
+    batchCancels,
+    hasRepeatedInSingle,
+    hasSharedAcrossEntries,
     expectedOutput,
+    expectedRecordResolved: batchCancels
+      ? { first: input, second: secondInput }
+      : { first: substitutedSingle, second: substitutedSecond },
+    expectedArrayResolved: batchCancels
+      ? [input, secondInput]
+      : [substitutedSingle, substitutedSecond],
     expectedSubstituted,
   };
 }
@@ -289,14 +348,14 @@ oracleProperty({
   ],
   law: {
     statement:
-      "hasTemplateVars agrees with findTemplateVars.length > 0; findTemplateVars returns variable names in occurrence order; resolveTemplates, resolveRecordTemplates, and resolveArrayTemplates substitute literal values or abort cleanly with cancelled: true and original values on symbol cancel; substituteTemplatePlaceholders replaces every placeholder with the literal replacement.",
-    authority: "tests/template.test.ts and src/template.ts.",
+      "hasTemplateVars agrees with findTemplateVars.length > 0 for records and arrays; findTemplateVars returns every variable occurrence in order; resolveTemplates prompts once per unique variable in first-occurrence order, inserts answers literally without interpreting $ replacement patterns or re-scanning inserted placeholders, and aborts cleanly with cancelled: true and original values on symbol cancel; resolveRecordTemplates and resolveArrayTemplates reuse answers across all entries in one call; substituteTemplatePlaceholders replaces every placeholder literally.",
+    authority: "tests/template.test.ts and src/template.ts (issue #156).",
     limits:
-      "Uses distinct variables and replacement values without '$' or '${...}' (bugs tracked in issue #156, including duplicate prompts on repeated variables).",
+      "Covers non-nested ${VAR} placeholders; cross-list reuse across separate CLI flags (--header vs --env) is outside template.ts.",
   },
   histories: {
     arbitrary: templateArb,
-    runs: 25,
+    runs: 40,
     fixedSeeds: [20261210],
     bases: 1,
     states: Object.values(P2_STATES),
@@ -307,9 +366,11 @@ oracleProperty({
         enters: [P2_STATES.noVars],
         build: () => ({
           vars: [],
+          secondVars: [],
           prefix: "https://",
           suffix: "/mcp",
-          cancel: false,
+          answerKind: "plain" as const,
+          cancelAt: "none" as const,
         }),
       },
       {
@@ -317,9 +378,11 @@ oracleProperty({
         enters: [P2_STATES.singleVar],
         build: () => ({
           vars: ["TOKEN"],
+          secondVars: [],
           prefix: "Bearer ",
           suffix: "",
-          cancel: false,
+          answerKind: "plain" as const,
+          cancelAt: "none" as const,
         }),
       },
       {
@@ -327,19 +390,75 @@ oracleProperty({
         enters: [P2_STATES.multiVar],
         build: () => ({
           vars: ["HOST", "PORT"],
+          secondVars: [],
           prefix: "https://",
           suffix: "/mcp",
-          cancel: false,
+          answerKind: "plain" as const,
+          cancelAt: "none" as const,
         }),
       },
       {
-        name: "cancelled prompt preserves original",
+        name: "repeated variable within one value and across entries",
+        enters: [
+          P2_STATES.multiVar,
+          P2_STATES.repeatedVar,
+          P2_STATES.sharedAcrossEntries,
+        ],
+        build: () => ({
+          vars: ["API_KEY", "API_KEY", "TOKEN"],
+          secondVars: ["API_KEY", "HOST"],
+          prefix: "Bearer ",
+          suffix: "",
+          answerKind: "plain" as const,
+          cancelAt: "none" as const,
+        }),
+      },
+      {
+        name: "dollar replacement patterns inserted literally",
+        enters: [P2_STATES.singleVar, P2_STATES.dollarAnswer],
+        build: () => ({
+          vars: ["TOKEN"],
+          secondVars: ["TOKEN"],
+          prefix: "Bearer ",
+          suffix: "",
+          answerKind: "dollar-patterns" as const,
+          cancelAt: "none" as const,
+        }),
+      },
+      {
+        name: "placeholder in answer not re-substituted",
+        enters: [P2_STATES.multiVar, P2_STATES.placeholderAnswer],
+        build: () => ({
+          vars: ["API_KEY", "TOKEN"],
+          secondVars: [],
+          prefix: "plain-",
+          suffix: "",
+          answerKind: "placeholder-text" as const,
+          cancelAt: "none" as const,
+        }),
+      },
+      {
+        name: "cancelled first prompt preserves original",
         enters: [P2_STATES.singleVar, P2_STATES.cancelled],
         build: () => ({
           vars: ["API_KEY"],
+          secondVars: [],
           prefix: "Bearer ",
           suffix: "",
-          cancel: true,
+          answerKind: "plain" as const,
+          cancelAt: "first" as const,
+        }),
+      },
+      {
+        name: "cancelled second prompt preserves original",
+        enters: [P2_STATES.multiVar, P2_STATES.cancelled],
+        build: () => ({
+          vars: ["HOST", "PORT"],
+          secondVars: ["TOKEN"],
+          prefix: "https://",
+          suffix: "/mcp",
+          answerKind: "plain" as const,
+          cancelAt: "second" as const,
         }),
       },
     ],
@@ -347,48 +466,88 @@ oracleProperty({
   resolve: buildTemplateInput,
   model: (plan) => ({
     threw: false,
-    has: plan.vars.length > 0,
+    hasRecord: plan.batchUnique.length > 0,
+    hasArray: plan.batchUnique.length > 0,
     found: [...plan.vars],
-    prompted: plan.willCancel ? [plan.vars[0]!] : [...plan.vars],
+    prompted: plan.singleCancels
+      ? plan.singleUnique.slice(0, plan.cancelIndex + 1)
+      : [...plan.singleUnique],
     resolved: plan.expectedOutput,
-    cancelled: plan.willCancel,
-    recordResolved: { k: plan.expectedOutput },
-    recordCancelled: plan.willCancel,
-    arrayResolved: [plan.expectedOutput],
-    arrayCancelled: plan.willCancel,
+    cancelled: plan.singleCancels,
+    recordPrompted: plan.batchCancels
+      ? plan.batchUnique.slice(0, plan.cancelIndex + 1)
+      : [...plan.batchUnique],
+    recordResolved: plan.expectedRecordResolved,
+    recordCancelled: plan.batchCancels,
+    arrayPrompted: plan.batchCancels
+      ? plan.batchUnique.slice(0, plan.cancelIndex + 1)
+      : [...plan.batchUnique],
+    arrayResolved: plan.expectedArrayResolved,
+    arrayCancelled: plan.batchCancels,
     substituted: plan.expectedSubstituted,
   }),
   reached: (plan) => [
-    ...(plan.vars.length === 0 ? [P2_STATES.noVars] : []),
-    ...(plan.vars.length === 1 ? [P2_STATES.singleVar] : []),
-    ...(plan.vars.length >= 2 ? [P2_STATES.multiVar] : []),
-    ...(plan.willCancel ? [P2_STATES.cancelled] : []),
+    ...(plan.singleUnique.length === 0 ? [P2_STATES.noVars] : []),
+    ...(plan.singleUnique.length === 1 ? [P2_STATES.singleVar] : []),
+    ...(plan.singleUnique.length >= 2 ? [P2_STATES.multiVar] : []),
+    ...(plan.hasRepeatedInSingle ? [P2_STATES.repeatedVar] : []),
+    ...(plan.hasSharedAcrossEntries ? [P2_STATES.sharedAcrossEntries] : []),
+    ...(plan.singleUnique.length > 0 &&
+    !plan.singleCancels &&
+    plan.answerKind === "dollar-patterns"
+      ? [P2_STATES.dollarAnswer]
+      : []),
+    ...(plan.singleUnique.length >= 2 &&
+    !plan.singleCancels &&
+    plan.answerKind === "placeholder-text"
+      ? [P2_STATES.placeholderAnswer]
+      : []),
+    ...(plan.singleCancels || plan.batchCancels ? [P2_STATES.cancelled] : []),
   ],
   driver: async (plan, observe) => {
     try {
       const found = findTemplateVars(plan.input);
-      const has = hasTemplateVars({ url: plan.input });
-      const prompted: Array<string> = [];
-      const ask = async (varName: string) => {
-        prompted.push(varName);
-        if (plan.willCancel) return Symbol("cancel");
+      const hasRecord = hasTemplateVars({
+        first: plan.input,
+        second: plan.secondInput,
+      });
+      const hasArray = hasTemplateVars([plan.input, plan.secondInput]);
+      const makeAsk = (log: Array<string>) => async (varName: string) => {
+        const idx = log.length;
+        log.push(varName);
+        if (plan.cancelIndex >= 0 && idx === plan.cancelIndex) {
+          return Symbol("cancel");
+        }
         return plan.values[varName] ?? "";
       };
-      const res = await resolveTemplates(plan.input, ask);
-      const askSilent = async (varName: string) =>
-        plan.willCancel ? Symbol("cancel") : (plan.values[varName] ?? "");
-      const recRes = await resolveRecordTemplates({ k: plan.input }, askSilent);
-      const arrRes = await resolveArrayTemplates([plan.input], askSilent);
-      const substituted = substituteTemplatePlaceholders(plan.input, "SUB");
+      const prompted: Array<string> = [];
+      const res = await resolveTemplates(plan.input, makeAsk(prompted));
+      const recordPrompted: Array<string> = [];
+      const recRes = await resolveRecordTemplates(
+        { first: plan.input, second: plan.secondInput },
+        makeAsk(recordPrompted),
+      );
+      const arrayPrompted: Array<string> = [];
+      const arrRes = await resolveArrayTemplates(
+        [plan.input, plan.secondInput],
+        makeAsk(arrayPrompted),
+      );
+      const substituted = substituteTemplatePlaceholders(
+        plan.input,
+        plan.placeholder,
+      );
       observe("tpl", {
         threw: false,
-        has,
+        hasRecord,
+        hasArray,
         found,
         prompted,
         resolved: res.resolved,
         cancelled: res.cancelled,
+        recordPrompted,
         recordResolved: recRes.resolved,
         recordCancelled: recRes.cancelled,
+        arrayPrompted,
         arrayResolved: arrRes.resolved,
         arrayCancelled: arrRes.cancelled,
         substituted,
@@ -401,6 +560,7 @@ oracleProperty({
     }
   },
   timeout: TIMEOUT,
+  work: { ratio: 1 },
   check: (_plan, trace, expected) => {
     const actual = trace.find((o) => o.checkpoint === "tpl")?.value;
     return (
@@ -426,6 +586,25 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   prompted: ["TOKEN", "TOKEN"],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "dollar pattern collapsed in resolved string",
+      law: "P2 template extraction and substitution",
+      history: {
+        constructed: "dollar replacement patterns inserted literally",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "tpl"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  resolved: "Bearer val$0${TOKEN}token",
                 },
               }
             : o,

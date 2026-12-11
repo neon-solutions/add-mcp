@@ -18,30 +18,50 @@ export function substituteTemplatePlaceholders(
   return value.replace(/\$\{([^}]+)\}/g, () => replacement);
 }
 
+type AskTemplateVar = (varName: string) => Promise<string | symbol>;
+
 export async function resolveTemplates(
   value: string,
-  ask: (varName: string) => Promise<string | symbol>,
+  ask: AskTemplateVar,
 ): Promise<{ resolved: string; cancelled: boolean }> {
-  const vars = findTemplateVars(value);
-  if (vars.length === 0) return { resolved: value, cancelled: false };
+  const vars = new Set(findTemplateVars(value));
+  if (vars.size === 0) return { resolved: value, cancelled: false };
 
-  let result = value;
+  const answers = new Map<string, string>();
   for (const varName of vars) {
     const answer = await ask(varName);
     if (typeof answer === "symbol") return { resolved: value, cancelled: true };
-    const entered = typeof answer === "string" ? answer : "";
-    result = result.replace(`\${${varName}}`, entered);
+    answers.set(varName, typeof answer === "string" ? answer : "");
   }
-  return { resolved: result, cancelled: false };
+  // A replacer function inserts answers literally (no `$&`-style patterns),
+  // and one pass over the original never re-scans an inserted answer.
+  const resolved = value.replace(
+    TEMPLATE_PATTERN,
+    (match, varName: string) => answers.get(varName) ?? match,
+  );
+  return { resolved, cancelled: false };
+}
+
+function askOncePerVar(ask: AskTemplateVar): AskTemplateVar {
+  const answers = new Map<string, Promise<string | symbol>>();
+  return (varName) => {
+    let answer = answers.get(varName);
+    if (!answer) {
+      answer = ask(varName);
+      answers.set(varName, answer);
+    }
+    return answer;
+  };
 }
 
 export async function resolveRecordTemplates(
   record: Record<string, string>,
-  ask: (varName: string) => Promise<string | symbol>,
+  ask: AskTemplateVar,
 ): Promise<{ resolved: Record<string, string>; cancelled: boolean }> {
+  const askOnce = askOncePerVar(ask);
   const resolved: Record<string, string> = {};
   for (const [key, value] of Object.entries(record)) {
-    const result = await resolveTemplates(value, ask);
+    const result = await resolveTemplates(value, askOnce);
     if (result.cancelled) return { resolved: record, cancelled: true };
     resolved[key] = result.resolved;
   }
@@ -50,11 +70,12 @@ export async function resolveRecordTemplates(
 
 export async function resolveArrayTemplates(
   values: string[],
-  ask: (varName: string) => Promise<string | symbol>,
+  ask: AskTemplateVar,
 ): Promise<{ resolved: string[]; cancelled: boolean }> {
+  const askOnce = askOncePerVar(ask);
   const resolved: string[] = [];
   for (const value of values) {
-    const result = await resolveTemplates(value, ask);
+    const result = await resolveTemplates(value, askOnce);
     if (result.cancelled) return { resolved: values, cancelled: true };
     resolved.push(result.resolved);
   }
