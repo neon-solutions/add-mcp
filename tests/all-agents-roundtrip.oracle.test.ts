@@ -561,11 +561,21 @@ oracleProperty({
 type SettingsKind =
   | "absent"
   | "valid-existing"
-  | "non-object-array"
   | "malformed-json"
-  | "non-object-permissions"
-  | "null-permissions"
-  | "non-array-allow";
+  | "root-array"
+  | "root-string"
+  | "root-number"
+  | "root-boolean"
+  | "root-null"
+  | "permissions-array"
+  | "permissions-string"
+  | "permissions-number"
+  | "permissions-boolean"
+  | "permissions-null"
+  | "allow-string"
+  | "allow-number"
+  | "allow-object"
+  | "allow-null";
 
 interface AutoApproveHistory {
   readonly settingsKind: SettingsKind;
@@ -575,17 +585,32 @@ interface AutoApproveHistory {
 const AA_STATES = {
   fresh: "settings.local.json created",
   merged: "existing settings.local.json preserved and merged",
-  refusedInvalid: "invalid settings.local.json refused without touching files",
+  refusedMalformed: "malformed JSON settings refused without touching files",
+  refusedRoot: "non-object root settings refused without touching files",
+  refusedPermissions:
+    "non-object permissions settings refused without touching files",
+  refusedAllow:
+    "non-array permissions.allow settings refused without touching files",
 } as const;
 
 const INVALID_SETTINGS_CONTENT: Readonly<
   Partial<Record<SettingsKind, string>>
 > = {
-  "non-object-array": '["keep-me"]\n',
   "malformed-json": '{ "permissions": ',
-  "non-object-permissions": '{ "permissions": ["keep-me"] }\n',
-  "null-permissions": '{ "permissions": null }\n',
-  "non-array-allow": '{ "permissions": { "allow": "Bash(ls)" } }\n',
+  "root-array": '["keep-me"]\n',
+  "root-string": '"keep-me"\n',
+  "root-number": "42\n",
+  "root-boolean": "true\n",
+  "root-null": "null\n",
+  "permissions-array": '{ "permissions": ["keep-me"] }\n',
+  "permissions-string": '{ "permissions": "keep-me" }\n',
+  "permissions-number": '{ "permissions": 42 }\n',
+  "permissions-boolean": '{ "permissions": true }\n',
+  "permissions-null": '{ "permissions": null }\n',
+  "allow-string": '{ "permissions": { "allow": "Bash(ls)" } }\n',
+  "allow-number": '{ "permissions": { "allow": 42 } }\n',
+  "allow-object": '{ "permissions": { "allow": { "a": 1 } } }\n',
+  "allow-null": '{ "permissions": { "allow": null } }\n',
 };
 
 function isValidSettingsKind(kind: SettingsKind): boolean {
@@ -597,7 +622,7 @@ oracleProperty({
   owns: ["src/installer.ts#installServerForAgent"],
   law: {
     statement:
-      "Upserting a Claude Code server with autoApproveTools twice merges mcp__<server>__<tool> rules into .claude/settings.local.json idempotently without dropping existing keys or rules; when settings.local.json has malformed JSON, a non-object root, a non-object/null permissions field, or a non-array permissions.allow field, upsertServer fails naming the file and leaves both settings.local.json and .mcp.json unchanged.",
+      "Upserting a Claude Code server with autoApproveTools twice merges mcp__<server>__<tool> rules into .claude/settings.local.json idempotently without dropping existing keys or rules; when settings.local.json has malformed JSON, a non-object root, a non-object/null permissions field, or a non-array/null permissions.allow field, upsertServer fails naming the file and leaves both settings.local.json and .mcp.json unchanged.",
     authority:
       "tests/installer.test.ts and tests/lib.test.ts Claude Code autoApproveTools tests (issue #159).",
     limits:
@@ -608,18 +633,28 @@ oracleProperty({
       settingsKind: fc.constantFrom<SettingsKind>(
         "absent",
         "valid-existing",
-        "non-object-array",
         "malformed-json",
-        "non-object-permissions",
-        "null-permissions",
-        "non-array-allow",
+        "root-array",
+        "root-string",
+        "root-number",
+        "root-boolean",
+        "root-null",
+        "permissions-array",
+        "permissions-string",
+        "permissions-number",
+        "permissions-boolean",
+        "permissions-null",
+        "allow-string",
+        "allow-number",
+        "allow-object",
+        "allow-null",
       ),
       tools: fc.uniqueArray(fc.constantFrom("query", "describe", "run_sql"), {
         minLength: 1,
         maxLength: 3,
       }),
     }),
-    runs: 20,
+    runs: 30,
     fixedSeeds: [20261210],
     bases: 1,
     states: Object.values(AA_STATES),
@@ -642,18 +677,50 @@ oracleProperty({
         }),
       },
       {
-        name: "refuse non-object settings.local.json",
-        enters: [AA_STATES.refusedInvalid],
+        name: "refuse malformed settings.local.json",
+        enters: [AA_STATES.refusedMalformed],
         build: () => ({
-          settingsKind: "non-object-array" as const,
+          settingsKind: "malformed-json" as const,
+          tools: ["query"],
+        }),
+      },
+      {
+        name: "refuse array root settings.local.json",
+        enters: [AA_STATES.refusedRoot],
+        build: () => ({
+          settingsKind: "root-array" as const,
+          tools: ["query"],
+        }),
+      },
+      {
+        name: "refuse string root settings.local.json",
+        enters: [AA_STATES.refusedRoot],
+        build: () => ({
+          settingsKind: "root-string" as const,
+          tools: ["query"],
+        }),
+      },
+      {
+        name: "refuse string permissions in settings.local.json",
+        enters: [AA_STATES.refusedPermissions],
+        build: () => ({
+          settingsKind: "permissions-string" as const,
           tools: ["query"],
         }),
       },
       {
         name: "refuse null permissions in settings.local.json",
-        enters: [AA_STATES.refusedInvalid],
+        enters: [AA_STATES.refusedPermissions],
         build: () => ({
-          settingsKind: "null-permissions" as const,
+          settingsKind: "permissions-null" as const,
+          tools: ["query"],
+        }),
+      },
+      {
+        name: "refuse null permissions.allow in settings.local.json",
+        enters: [AA_STATES.refusedAllow],
+        build: () => ({
+          settingsKind: "allow-null" as const,
           tools: ["query"],
         }),
       },
@@ -691,7 +758,13 @@ oracleProperty({
       ? AA_STATES.fresh
       : h.settingsKind === "valid-existing"
         ? AA_STATES.merged
-        : AA_STATES.refusedInvalid,
+        : h.settingsKind === "malformed-json"
+          ? AA_STATES.refusedMalformed
+          : h.settingsKind.startsWith("root-")
+            ? AA_STATES.refusedRoot
+            : h.settingsKind.startsWith("permissions-")
+              ? AA_STATES.refusedPermissions
+              : AA_STATES.refusedAllow,
   ],
   driver: async (plan, observe) => {
     const cwd = mkdtempSync(join(tmpdir(), "add-mcp-cc-aa-oracle-"));
@@ -801,7 +874,7 @@ oracleProperty({
     {
       name: "non-object settings file silently overwritten",
       law: "A3 Claude Code autoApproveTools",
-      history: { constructed: "refuse non-object settings.local.json" },
+      history: { constructed: "refuse array root settings.local.json" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "aa"
@@ -849,7 +922,8 @@ oracleProperty({
       "Goose extensions with type builtin, platform, or frontend are omitted from listInstalledServers, ignored by removeServer (removed: false, YAML unchanged), and rejected by upsertServer (success: false, YAML unchanged), while Goose MCP entries still list, update, and remove, and non-Goose agents still list entries with type builtin.",
     authority:
       "tests/lib.test.ts Goose builtin/platform/frontend tests (issue #159).",
-    limits: "Covers Goose extension types builtin, platform, and frontend.",
+    limits:
+      "Goose extension types outside builtin, platform, and frontend remain treated as MCP servers.",
   },
   histories: {
     arbitrary: fc.record<GooseExtensionHistory>({
@@ -1032,7 +1106,7 @@ oracleProperty({
     statement:
       "When neither ~/.claude/ nor ~/.claude.json exists, a global Claude Code upsertServer creates ~/.claude.json without creating ~/.claude/, listInstalledServers({ global: true, agents: ['claude-code'] }) reports detected: true with the server, and removeServer removes it cleanly.",
     authority: "tests/lib.test.ts claude-code global upsert test (issue #159).",
-    limits: "Runs inside the sandboxed HOME directory.",
+    limits: "Starts from an empty HOME with no pre-existing ~/.claude.json.",
   },
   histories: {
     arbitrary: fc.record<ClaudeGlobalHistory>({

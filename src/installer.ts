@@ -190,12 +190,12 @@ function readJsonObject(filePath: string): Record<string, unknown> {
   if (!existsSync(filePath)) {
     return {};
   }
+  const raw = readFileSync(filePath, "utf-8");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(filePath, "utf-8"));
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Invalid JSON in ${filePath}: ${reason}`);
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`Invalid JSON in ${filePath}`);
   }
   if (!isJsonObject(parsed)) {
     throw new Error(`${filePath} must contain a JSON object`);
@@ -258,11 +258,6 @@ function getClaudeCodeSettingsPath(options: InstallOptions = {}): string {
     : join(home, ".claude", "settings.json");
 }
 
-/**
- * Build the Claude Code settings with the auto-approval rules added, without
- * writing them. Throws when the existing settings can't be merged safely, so
- * the caller can refuse before touching the MCP config.
- */
 function buildClaudeCodeAutoApprovalSettings(
   settingsPath: string,
   serverName: string,
@@ -303,7 +298,7 @@ function gooseNonMcpExtensionError(
   if (entry === undefined || isMcpServerEntry("goose", entry)) {
     return null;
   }
-  return `Goose already has a built-in extension named "${serverName}". Choose a different server name with --name.`;
+  return `Goose already has a built-in extension named "${serverName}".`;
 }
 
 export function updateGitignoreWithPaths(
