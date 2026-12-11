@@ -607,6 +607,24 @@ test("installServerForAgent - Mastra Code stdio omits type", () => {
   assert.ok(!("url" in server));
 });
 
+test("getConfigPath - Devin reads XDG_CONFIG_HOME on each call", () => {
+  const saved = process.env.XDG_CONFIG_HOME;
+  const xdgDir = createTempDir();
+  try {
+    process.env.XDG_CONFIG_HOME = xdgDir;
+    assert.strictEqual(
+      getConfigPath(agents.devin),
+      join(xdgDir, "devin", "mcp_config.json"),
+    );
+  } finally {
+    if (saved === undefined) {
+      delete process.env.XDG_CONFIG_HOME;
+    } else {
+      process.env.XDG_CONFIG_HOME = saved;
+    }
+  }
+});
+
 test("getConfigPath - Amp reads XDG_CONFIG_HOME on each call", () => {
   const saved = process.env.XDG_CONFIG_HOME;
   const xdgDir = createTempDir();
@@ -623,6 +641,50 @@ test("getConfigPath - Amp reads XDG_CONFIG_HOME on each call", () => {
       process.env.XDG_CONFIG_HOME = saved;
     }
   }
+});
+
+test("installServerForAgent - Devin maps scopes to oauthScopes and drops timeout", () => {
+  const tempDir = createTempDir();
+  const result = installRemoteWith("devin", tempDir, {
+    oauthScopes: ["read", "write"],
+    timeout: 12000,
+  });
+  assert.ok(result.success);
+  assert.deepStrictEqual(result.droppedFields, ["timeout"]);
+
+  const saved = readJsonConfig(join(tempDir, ".devin", "mcp_config.json"));
+  const server = (saved.mcpServers as Record<string, Record<string, unknown>>)
+    .example;
+  assert.deepStrictEqual(server, {
+    url: "https://mcp.example.com/mcp",
+    transport: "http",
+    oauthScopes: ["read", "write"],
+  });
+});
+
+test("installServerForAgent - Devin stdio writes transport stdio", () => {
+  const tempDir = createTempDir();
+  const result = installServerForAgent(
+    "postgres",
+    {
+      command: "npx",
+      args: ["-y", "mcp-server-postgres"],
+      env: { DATABASE_URL: "postgres://localhost/test" },
+    },
+    "devin",
+    { local: true, cwd: tempDir },
+  );
+  assert.ok(result.success);
+
+  const saved = readJsonConfig(join(tempDir, ".devin", "mcp_config.json"));
+  const server = (saved.mcpServers as Record<string, Record<string, unknown>>)
+    .postgres;
+  assert.deepStrictEqual(server, {
+    command: "npx",
+    args: ["-y", "mcp-server-postgres"],
+    env: { DATABASE_URL: "postgres://localhost/test" },
+    transport: "stdio",
+  });
 });
 
 test("installServerForAgent - Amp writes the amp.mcpServers key and drops timeout and scopes", () => {

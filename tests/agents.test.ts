@@ -60,9 +60,9 @@ function cleanup() {
 // Agent Configuration Tests
 // ============================================
 
-test("getAgentTypes returns all 26 agents", () => {
+test("getAgentTypes returns all 27 agents", () => {
   const types = getAgentTypes();
-  assert.strictEqual(types.length, 26);
+  assert.strictEqual(types.length, 27);
   assert.ok(types.includes("amp"));
   assert.ok(types.includes("antigravity"));
   assert.ok(types.includes("cline"));
@@ -71,6 +71,7 @@ test("getAgentTypes returns all 26 agents", () => {
   assert.ok(types.includes("claude-desktop"));
   assert.ok(types.includes("codex"));
   assert.ok(types.includes("cursor"));
+  assert.ok(types.includes("devin"));
   assert.ok(types.includes("fx"));
   assert.ok(types.includes("gemini-cli"));
   assert.ok(types.includes("factory-droid"));
@@ -135,6 +136,7 @@ test("Every agent declares a transformConfig so no raw config can leak", () => {
 
 test("supportedFields reflects per-client capabilities", () => {
   assert.deepStrictEqual(agents.cursor.supportedFields, ["scopes"]);
+  assert.deepStrictEqual(agents.devin.supportedFields, ["scopes"]);
   assert.deepStrictEqual(agents["gemini-cli"].supportedFields, [
     "timeout",
     "scopes",
@@ -174,6 +176,7 @@ test("supportsProjectConfig - returns true for project-capable agents", () => {
   assert.strictEqual(supportsProjectConfig("kimi-code"), true);
   assert.strictEqual(supportsProjectConfig("kiro-cli"), true);
   assert.strictEqual(supportsProjectConfig("mastracode"), true);
+  assert.strictEqual(supportsProjectConfig("devin"), true);
   assert.strictEqual(supportsProjectConfig("amp"), true);
   assert.strictEqual(supportsProjectConfig("mcporter"), true);
   assert.strictEqual(supportsProjectConfig("pi"), true);
@@ -192,13 +195,14 @@ test("supportsProjectConfig - returns false for global-only agents", () => {
   assert.strictEqual(supportsProjectConfig("hermes"), false);
 });
 
-test("getProjectCapableAgents returns 18 agents", () => {
+test("getProjectCapableAgents returns 19 agents", () => {
   const projectAgents = getProjectCapableAgents();
-  assert.strictEqual(projectAgents.length, 18);
+  assert.strictEqual(projectAgents.length, 19);
   assert.ok(projectAgents.includes("amp"));
   assert.ok(projectAgents.includes("factory-droid"));
   assert.ok(projectAgents.includes("claude-code"));
   assert.ok(projectAgents.includes("cursor"));
+  assert.ok(projectAgents.includes("devin"));
   assert.ok(projectAgents.includes("vscode"));
   assert.ok(projectAgents.includes("opencode"));
   assert.ok(projectAgents.includes("gemini-cli"));
@@ -498,6 +502,14 @@ test("detectProjectAgents - detects .kiro directory", () => {
   assert.ok(detected.includes("kiro-cli"));
 });
 
+test("detectProjectAgents - detects .devin directory", () => {
+  const tempDir = createTempDir();
+  mkdirSync(join(tempDir, ".devin"));
+
+  const detected = detectProjectAgents(tempDir);
+  assert.ok(detected.includes("devin"));
+});
+
 test("detectProjectAgents - detects .amp directory", () => {
   const tempDir = createTempDir();
   mkdirSync(join(tempDir, ".amp"));
@@ -602,6 +614,7 @@ test("isTransportSupported - most agents support http", () => {
     "claude-code",
     "codex",
     "cursor",
+    "devin",
     "factory-droid",
     "fx",
     "gemini-cli",
@@ -640,6 +653,7 @@ test("isTransportSupported - most agents support sse", () => {
     "claude-code",
     "codex",
     "cursor",
+    "devin",
     "factory-droid",
     "fx",
     "gemini-cli",
