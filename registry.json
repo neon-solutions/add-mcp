@@ -212,27 +212,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.olutely/a-z-bible-mcp",
-      "title": "A-Z Bible",
-      "description": "Olutely's widget service, operated by Spheric Admin Ltd, provides interactive widgets and basic app behavior inside ChatGPT. Its terms describe widget requests being handled by the company's own MCP servers without storing conversation content persistently.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/olutely.com/a-z-bible-mcp/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/olutely.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://bible-verse.widgets.widget.olutely.com/bible-verse/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.olutely/a-z-dictionary-mcp",
       "title": "A-Z Dictionary",
       "description": "Olutely's widget service, operated by Spheric Admin Ltd, provides interactive widgets and basic app behavior inside ChatGPT. Its terms describe widget requests being handled by the company's own MCP servers without storing conversation content persistently.",
@@ -562,27 +541,6 @@
         {
           "type": "streamable-http",
           "url": "https://atlas.live.acko.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "de.bpcs-ad-broker/mcp",
-      "title": "ADAC Mietwagen",
-      "description": "bpcs-ad-broker.de appears to host a broker-related service; the only public machine-facing interface found is an MCP endpoint branded ADAC Mietwagen. No public HTTP API, GraphQL API, or CLI documentation was found for this domain.",
-      "version": "1.0.0",
-      "websiteUrl": "https://bpcs-gptapp.bpcs-ad-broker.de/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/bpcs-ad-broker.de"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://bpcs-gptapp.bpcs-ad-broker.de/mcp"
         }
       ]
     }
@@ -1031,27 +989,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.houstonian/mcp",
-      "title": "Agent card",
-      "description": "Houstonian.com is the website for The Houstonian Hotel, Club & Spa in Houston, Texas. It provides hotel, club, spa, and reservation information, and publishes an AI agent card for its reservations assistant.",
-      "version": "1.0.0",
-      "websiteUrl": "https://www.houstonian.com/agent-card.html",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/houstonian.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://houstonian.com/.well-known/agent-card.json"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.agentdomainsearch/mcp",
       "title": "Agent Domain Search",
       "description": "Agent Domain Search is a domain registration and DNS management service designed for programmatic use. It lets users check availability, register and renew domains, and manage DNS using Ethereum wallet signatures and USDC payments on Base.",
@@ -1170,15 +1107,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.agentmail.to/mcp",
-          "headers": [
-            {
-              "name": "x-api-key",
-              "description": "AgentMail API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.agentmail.to/mcp"
         }
       ]
     }
@@ -1221,6 +1150,27 @@
         {
           "type": "streamable-http",
           "url": "https://agent.news/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.thoughtly.agents/mcp",
+      "title": "Agents",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://agents.thoughtly.com/docs#mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/agents.thoughtly.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://agents.thoughtly.com/mcp"
         }
       ]
     }
@@ -1473,27 +1423,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp-pub.aiera.com/"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.airbyte/mcp",
-      "title": "Airbyte Agent",
-      "description": "Airbyte provides data movement and integration software plus a hosted Airbyte Agents platform for connecting AI agents to business systems and data. Its products include a cloud/self-managed replication platform and a cloud-hosted agent interface layer for API, CLI, SDK, and MCP access.",
-      "version": "1.0.0",
-      "websiteUrl": "https://docs.airbyte.com/ai-agents/interfaces/mcp/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/airbyte.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://mcp.airbyte.ai/mcp"
         }
       ]
     }
@@ -1843,27 +1772,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.accor/mcp",
-      "title": "ALL Accor",
-      "description": "Accor is a hospitality company that operates hotel brands, loyalty services, and related digital guest and partner platforms. Its developer portal offers APIs for hotel content, offers, customer data, authentication, and hotel-system integrations.",
-      "version": "1.0.0",
-      "websiteUrl": "https://mcp.dams.aws.accor.com/v1/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/accor.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "sse",
-          "url": "https://mcp.dams.aws.accor.com/v1/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.olutely/all-my-affirmations-mcp",
       "title": "All My Affirmations",
       "description": "Olutely's widget service, operated by Spheric Admin Ltd, provides interactive widgets and basic app behavior inside ChatGPT. Its terms describe widget requests being handled by the company's own MCP servers without storing conversation content persistently.",
@@ -2088,6 +1996,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.alpy.com/"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.cafeboon.alterego/mcp",
+      "title": "Alterego",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://alterego.cafeboon.com/docs.html",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/alterego.cafeboon.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://alterego.cafeboon.com/mcp"
         }
       ]
     }
@@ -2494,6 +2423,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.api2cart/mcp",
+      "title": "API2Cart  OAuth",
+      "description": "API2Cart provides a unified API for connecting SaaS products to many eCommerce platforms and marketplaces through one integration layer. It is used to work with store, product, order, customer, category, and webhook data across supported carts.",
+      "version": "1.0.0",
+      "websiteUrl": "https://api2cart.com/llms.txt",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/api2cart.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://api2cart.com/wp-json/mcp/v1/oauth/authorize"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.apideck/mcp",
       "title": "Apideck",
       "description": "Apideck is a unified API platform that lets software companies connect to many third-party SaaS products through normalized APIs and managed authentication. It covers categories such as accounting, CRM, HRIS, ATS, file storage, ecommerce, issue tracking, and related platform services like Vault, Proxy, and webhooks.",
@@ -2517,9 +2467,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.apify/mcp",
       "title": "Apify",
-      "description": "Apify is a cloud platform and marketplace for running web scraping, automation, and data extraction tools called Actors. It also provides hosted storage, scheduling, and related tooling for building and operating those workflows.",
+      "description": "Exposes mcp, http for this service.",
       "version": "1.0.0",
-      "websiteUrl": "https://docs.apify.com/platform/integrations/mcp",
+      "websiteUrl": "https://integrations.sh/apify.com/apify-mcp-server/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/apify.com"
@@ -2528,15 +2478,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.apify.com/",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Apify API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.apify.com/"
         }
       ]
     }
@@ -2840,7 +2782,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.asana/mcp",
       "title": "Asana",
-      "description": "Asana is a work management platform for organizing goals, projects, tasks, and workflows across teams. It also provides AI and developer features for integrating with the Asana Work Graph and workspace data.",
+      "description": "Asana MCP server discovered by integrations.sh.",
       "version": "1.0.0",
       "websiteUrl": "https://developers.asana.com/docs/mcp-server",
       "icons": [
@@ -2978,27 +2920,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.atlassian.com/v1/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.jira/mcp",
-      "title": "Atlassian Rovo",
-      "description": "Jira is Atlassian’s issue tracking and work management product. It is offered as part of Atlassian Cloud and connects with other Atlassian products such as Confluence, Jira Service Management, Bitbucket, and Rovo.",
-      "version": "1.0.0",
-      "websiteUrl": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/jira.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://mcp.atlassian.com/v1/mcp/authv2"
         }
       ]
     }
@@ -3705,27 +3626,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "ai.flaerobotics/mcp",
-      "title": "BE-A",
-      "description": "FLAE Robotics is a Czech AI and robotics company focused on hospitality. Its BE-A product provides AI-based hotel front-office and guest communication capabilities, including hotel search and availability data.",
-      "version": "1.0.0",
-      "websiteUrl": "https://beamcpserverprod.flaerobotics.ai/docs",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/flaerobotics.ai"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://beamcpserverprod.flaerobotics.ai/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.getbeachfinder/mcp",
       "title": "BeachFinder",
       "description": "BeachFinder is a beach, lake, and swimming-spot discovery service that helps people compare places using mapped spot data, current planning conditions, guides, and community context. It also surfaces related activity providers and beach-planning tools through its website and app.",
@@ -4020,27 +3920,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.bigcommerce/mcp",
-      "title": "BigCommerce documentation",
-      "description": "BigCommerce is an ecommerce platform for building and operating online stores. It provides APIs and agent tooling for managing store data, powering storefront experiences, and enabling AI-assisted shopping flows.",
-      "version": "1.0.0",
-      "websiteUrl": "https://docs.bigcommerce.com/llms.txt",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/bigcommerce.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://docs.bigcommerce.com/_mcp/server"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.bigdata/mcp",
       "title": "Bigdata Remote",
       "description": "Bigdata.com provides financial intelligence and research tools, including search across financial documents, company and market data, and AI-assisted research workflows. Its platform is aimed at powering analyst workflows, applications, and agentic clients with premium financial content and structured data.",
@@ -4054,15 +3933,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.bigdata.com/",
-          "headers": [
-            {
-              "name": "x-api-key",
-              "description": "Bigdata API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.bigdata.com/"
         }
       ]
     }
@@ -4188,15 +4059,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api-ssl.bitly.com/v4/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Bitly API access token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api-ssl.bitly.com/v4/mcp"
         }
       ]
     }
@@ -4279,7 +4142,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.blazesql.com"
         }
       ]
@@ -4386,27 +4249,6 @@
         {
           "type": "streamable-http",
           "url": "https://translate.bluente.com/api/gpt-app/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.bodi/mcp",
-      "title": "BODi",
-      "description": "BODi is a consumer fitness and wellness service centered on workout and nutrition content. Public developer-facing integration documentation was not found on bodi.com beyond the MCP endpoint.",
-      "version": "1.0.0",
-      "websiteUrl": "https://api.edge.content-mcp-server.prod.bodi.com/gpt-app/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/bodi.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://api.edge.content-mcp-server.prod.bodi.com/gpt-app/mcp"
         }
       ]
     }
@@ -4563,9 +4405,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.box/mcp",
       "title": "Box",
-      "description": "Box is a cloud content management and collaboration platform for storing, sharing, and governing files and enterprise content. It also provides AI and workflow features that operate on content stored in Box.",
+      "description": "Exposes mcp for this service.",
       "version": "1.0.0",
-      "websiteUrl": "https://developer.box.com/guides/box-mcp",
+      "websiteUrl": "https://integrations.sh/box.com/mcp-server/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/box.com"
@@ -4574,7 +4416,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.box.com"
+          "url": "https://box.com/mcp"
         }
       ]
     }
@@ -4643,15 +4485,7 @@
               "description": "Use `https://api.braintrust.dev/mcp` for US or `https://api-eu.braintrust.dev/mcp` for EU.",
               "isRequired": false
             }
-          },
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Braintrust API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          }
         }
       ]
     }
@@ -4673,6 +4507,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.brand24.com/v1/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.brasspage/mcp-server",
+      "title": "Brasspage",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://brasspage.com/llms.txt",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/brasspage.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://brasspage.com/mcp"
         }
       ]
     }
@@ -4967,15 +4822,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.buddy.works/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Buddy personal access token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.buddy.works/mcp"
         }
       ]
     }
@@ -5006,9 +4853,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.buffer/mcp",
       "title": "Buffer",
-      "description": "Buffer is a social media publishing platform for scheduling posts, managing channels, storing ideas, and viewing post performance across multiple networks. Its API and related tools let developers and AI assistants automate posting and account workflows.",
+      "description": "Exposes mcp for this service.",
       "version": "1.0.0",
-      "websiteUrl": "https://developers.buffer.com/guides/integrations/mcp.html",
+      "websiteUrl": "https://integrations.sh/buffer.com/buffer-mcp-server/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/buffer.com"
@@ -5027,9 +4874,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.bufferapp/mcp",
       "title": "Buffer",
-      "description": "Buffer is a social media publishing platform that lets people and teams schedule posts, manage content ideas, and coordinate publishing across connected social channels. Its API and related tools operate on a user's Buffer account and organizations.",
+      "description": "Buffer is a social media publishing and scheduling platform for managing channels, posts, ideas, and related analytics. It lets users and app developers automate publishing workflows and connect Buffer to external tools and AI assistants.",
       "version": "1.0.0",
-      "websiteUrl": "https://developers.buffer.com/guides/integrations/mcp.md",
+      "websiteUrl": "https://developers.buffer.com/guides/integrations/mcp.html",
       "icons": [
         {
           "src": "https://integrations.sh/logo/bufferapp.com"
@@ -5426,9 +5273,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.canva/mcp",
       "title": "Canva",
-      "description": "Canva is a visual design platform for creating, editing, managing, and exporting designs and brand assets. It also provides organization-level administration, SCIM provisioning, and AI-assistant access to Canva capabilities through its MCP server.",
+      "description": "Canva MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://www.canva.dev/docs/apps/mcp/",
+      "websiteUrl": "https://www.canva.dev/docs/connect/canva-mcp-server-setup/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/canva.com"
@@ -5479,15 +5326,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.capless.sh/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Capless API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.capless.sh/mcp"
         }
       ]
     }
@@ -5781,15 +5620,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.carsxe.com/mcp",
-          "headers": [
-            {
-              "name": "X-API-Key",
-              "description": "CarsXE API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.carsxe.com/mcp"
         }
       ]
     }
@@ -5957,15 +5788,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.cavuno.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Cavuno API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.cavuno.com/mcp"
         }
       ]
     }
@@ -6090,7 +5913,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.trychannel3.com/"
         }
       ]
@@ -6519,6 +6342,48 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "pro.cliptalk/cliptalk-mcp-server",
+      "title": "Cliptalk",
+      "description": "Cliptalk is an AI video creation service that turns prompts, scripts, links, and media into finished videos with visuals, voiceover, captions, music, and talking presenters. It also offers a set of free creator tools and templates for short-form, marketing, and story video workflows.",
+      "version": "1.0.0",
+      "websiteUrl": "https://www.cliptalk.pro/mcp.md",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/cliptalk.pro"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://www.cliptalk.pro/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "pro.cliptalk/mcp-server",
+      "title": "Cliptalk",
+      "description": "Cliptalk is an AI video creation service that turns prompts, scripts, links, and media into finished videos with visuals, voiceover, captions, music, and talking presenters. It also offers a set of free creator tools and templates for short-form, marketing, and story video workflows.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/cliptalk.pro/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/cliptalk.pro"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://cliptalk.pro/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "io.closai/mcp",
       "title": "Closai",
       "description": "Closai is a consumer app for organizing a user's purchase history and personal inventory across categories like fashion, beauty, home, and electronics. It lets users connect that inventory to AI assistants such as Claude for read-only search and recommendations.",
@@ -6554,6 +6419,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.close.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "ai.fluxmail.cloud/mcp",
+      "title": "Cloud",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/cloud.fluxmail.ai/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/cloud.fluxmail.ai"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://cloud.fluxmail.ai/mcp"
         }
       ]
     }
@@ -6979,15 +6865,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.superoptimizers.cofounder.co/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Cofounder session token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.superoptimizers.cofounder.co/mcp"
         }
       ]
     }
@@ -7071,15 +6949,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://core-mcp.commercelayer.io/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Core API OAuth client credentials (sales channel, integration, or webapp client). Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://core-mcp.commercelayer.io/mcp"
         }
       ]
     }
@@ -7100,15 +6970,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://metrics-mcp.commercelayer.io/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Core API OAuth client credentials (sales channel, integration, or webapp client). Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://metrics-mcp.commercelayer.io/mcp"
         }
       ]
     }
@@ -7376,38 +7238,9 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.context/mcp",
-      "title": "Context.dev",
-      "description": "Context.dev provides APIs for web scraping, site crawling, screenshots, structured extraction, and brand/company enrichment data. It is positioned as a web context service for AI agents and developer applications.",
-      "version": "1.0.0",
-      "websiteUrl": "https://docs.context.dev/integrations/no-code/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/context.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://context-dev.stlmcp.com",
-          "headers": [
-            {
-              "name": "x-context-dev-api-key",
-              "description": "Context.dev API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.context7/context7",
       "title": "Context7",
-      "description": "Context7 provides up-to-date, version-specific documentation and code examples for software libraries, designed for use by AI coding agents and developers. It indexes sources such as code repositories, websites, llms.txt files, OpenAPI specs, and Confluence, then serves search and documentation snippets on demand.",
+      "description": "Exposes mcp, http, cli for this service.",
       "version": "1.0.0",
       "websiteUrl": "https://context7.com/docs/resources/all-clients",
       "icons": [
@@ -7428,7 +7261,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.context7/mcp-server",
       "title": "Context7",
-      "description": "Context7 provides up-to-date, version-specific documentation and code examples for software libraries, designed for use by AI coding agents and developers. It indexes sources such as code repositories, websites, llms.txt files, OpenAPI specs, and Confluence, then serves search and documentation snippets on demand.",
+      "description": "Exposes mcp, http, cli for this service.",
       "version": "1.0.0",
       "websiteUrl": "https://integrations.sh/context7.com/mcp-server/",
       "icons": [
@@ -7449,7 +7282,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.context7/context7-admin-mcp-server",
       "title": "Context7 Admin",
-      "description": "Context7 provides up-to-date, version-specific documentation and code examples for software libraries, designed for use by AI coding agents and developers. It indexes sources such as code repositories, websites, llms.txt files, OpenAPI specs, and Confluence, then serves search and documentation snippets on demand.",
+      "description": "Exposes mcp, http, cli for this service.",
       "version": "1.0.0",
       "websiteUrl": "https://github.com/upstash/context7/tree/master/packages/admin-mcp",
       "icons": [
@@ -7460,15 +7293,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://admin.mcp.context7.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Context7 API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://admin.mcp.context7.com/mcp"
         }
       ]
     }
@@ -7490,6 +7315,27 @@
         {
           "type": "streamable-http",
           "url": "https://copy.top/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "dev.corsair/mcp",
+      "title": "Corsair",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.corsair.dev/cloud/mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/corsair.dev"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.corsair.dev/mcp"
         }
       ]
     }
@@ -7702,15 +7548,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://coveragecat.com/api/agent/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Coverage Cat operator bearer token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://coveragecat.com/api/agent/mcp"
         }
       ]
     }
@@ -8264,6 +8102,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.daylytix/mcp",
+      "title": "Daylytix",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://daylytix.com/kb/integrations-mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/daylytix.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://app.daylytix.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "co.dazzly/mcp",
       "title": "Dazzly",
       "description": "Dazzly is a website builder for small and medium businesses. It lets users create, host, update, and publish websites, and its MCP connector allows supported AI assistants to work with a user's Dazzly website content.",
@@ -8306,27 +8165,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.loudcrowd/mcp",
-      "title": "DealPilot",
-      "description": "DealPilot MCP server discovered by integrations.sh.",
-      "version": "1.0.0",
-      "websiteUrl": "https://dealpilot.loudcrowd.com/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/loudcrowd.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://api.deals-gpt.loudcrowd.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "io.despegar/mcp",
       "title": "Decolar",
       "description": "Decolar MCP server discovered by integrations.sh.",
@@ -8361,15 +8199,7 @@
       "remotes": [
         {
           "type": "sse",
-          "url": "https://api.letsdeel.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Deel API access token / personal or organization token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.letsdeel.com/mcp"
         }
       ]
     }
@@ -8536,7 +8366,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.devcycle.com/mcp"
         }
       ]
@@ -8558,15 +8388,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://developerknowledge.googleapis.com/mcp",
-          "headers": [
-            {
-              "name": "x-goog-api-key",
-              "description": "Google Cloud API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://developerknowledge.googleapis.com/mcp"
         }
       ]
     }
@@ -8630,6 +8452,48 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.getdex.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "cz.dialo/mcp",
+      "title": "Dialo",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/dialo.cz/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/dialo.cz"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://dialo.cz/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "sk.dialo/mcp",
+      "title": "Dialo",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/dialo.sk/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/dialo.sk"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://dialo.sk/mcp"
         }
       ]
     }
@@ -8735,48 +8599,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp-server.district.in/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "org.dmfam/dmf-app-webmcp-tools",
-      "title": "DMF app WebMCP tools",
-      "description": "DMF (Digital Monetary Framework) is a non-custodial protocol on Base that issues dmfUSD, a USDC-backed digital token with deterministic minting, redemption, and transparent on-chain reserves. Its site and app provide documentation, transparency data, and WebMCP-based agent interactions around the protocol.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/dmfam.org/dmf-app-webmcp-tools/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/dmfam.org"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://app.dmfam.org"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "org.dmfam/dmf-site-webmcp-tools",
-      "title": "DMF site WebMCP tools",
-      "description": "DMF (Digital Monetary Framework) is a non-custodial protocol on Base that issues dmfUSD, a USDC-backed digital token with deterministic minting, redemption, and transparent on-chain reserves. Its site and app provide documentation, transparency data, and WebMCP-based agent interactions around the protocol.",
-      "version": "1.0.0",
-      "websiteUrl": "https://raw.githubusercontent.com/dmf-frame/knowledge/main/agents/webmcp-tool-catalog.md",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/dmfam.org"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://dmfam.org"
         }
       ]
     }
@@ -9120,15 +8942,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.driftless.icu/mcp",
-          "headers": [
-            {
-              "name": "X-API-Key",
-              "description": "Driftless workspace API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.driftless.icu/mcp"
         }
       ]
     }
@@ -9149,15 +8963,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.driftless.icu/mcp",
-          "headers": [
-            {
-              "name": "X-API-Key",
-              "description": "Driftless API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.driftless.icu/mcp"
         }
       ]
     }
@@ -9625,7 +9431,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.eodhd.com/v1/mcp"
         }
       ]
@@ -9646,7 +9452,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.eodhd.com/v2/mcp"
         }
       ]
@@ -9668,15 +9474,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.equibles.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Equibles API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.equibles.com/mcp"
         }
       ]
     }
@@ -9881,7 +9679,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.evlog/evlog-mcp-server",
+      "name": "dev.evlog/mcp",
       "title": "evlog",
       "description": "evlog is a TypeScript logging library for structured logs, wide events, and structured errors across web apps, scripts, and server runtimes. Its documentation covers framework integrations, log drains, audit logging, and AI-observability use cases.",
       "version": "1.0.0",
@@ -9902,32 +9700,11 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.evlog/mcp-server",
-      "title": "Evlog",
-      "description": "evlog is a TypeScript logging library for structured logs, wide events, and structured errors across web apps, scripts, and server runtimes. Its documentation covers framework integrations, log drains, audit logging, and AI-observability use cases.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/evlog.dev/mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/evlog.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.evlog.dev/.well-known/mcp/server-card.json"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.exa/mcp",
       "title": "Exa",
-      "description": "Exa provides AI-focused web search, content extraction, answer generation, and related research tools. Its platform is used to search the web, fetch and structure webpage content, and support agent workflows.",
+      "description": "Exposes mcp for this service.",
       "version": "1.0.0",
-      "websiteUrl": "https://exa.ai/docs/reference/exa-mcp",
+      "websiteUrl": "https://integrations.sh/exa.ai/exa-mcp-server/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/exa.ai"
@@ -10191,6 +9968,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.fairvalid.mcp/mcp",
+      "title": "FairValid",
+      "description": "FairValid verifies email addresses and offers FairMatch lead search for sales and marketing workflows. It provides hosted tools for AI agents as well as a separate customer API on the main fairvalid.com domain.",
+      "version": "1.0.0",
+      "websiteUrl": "https://fairvalid.com/help/mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/mcp.fairvalid.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.fairvalid.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.fakerforge/mcp",
       "title": "Faker Forge",
       "description": "Faker Forge is a synthetic data and API mocking platform for developers. It helps users generate realistic mock data from schemas, manage mock APIs with scenarios, and expose those workflows to AI agents through MCP.",
@@ -10443,27 +10241,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.figma.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.hugomrdias.fil-app/mcp",
-      "title": "fil-api",
-      "description": "fil stores files and folders on Filecoin and returns retrieval links for sharing and verification. It includes a web app, a command-line tool, and public read-only data access for Filecoin storage records and related metadata.",
-      "version": "1.0.0",
-      "websiteUrl": "https://fil-app.hugomrdias.dev/docs/api#mcp-server",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/fil-app.hugomrdias.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://fil-api.hugomrdias.dev/mcp"
         }
       ]
     }
@@ -11203,6 +10980,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.fullstackgtm/mcp",
+      "title": "Full Stack GTM hosted",
+      "description": "Full Stack GTM provides software and services for auditing, cleaning, and governing CRM and go-to-market data. Its open-source toolkit lets agents and operators inspect CRM data and stage approval-gated change plans before writing back to connected systems.",
+      "version": "1.0.0",
+      "websiteUrl": "https://fullstackgtm.com/product/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/fullstackgtm.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://fullstackgtm.com"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.fullstory/mcp",
       "title": "Fullstory",
       "description": "Fullstory is a behavioral data platform for capturing and analyzing web and mobile user interactions, including session replay and product analytics. It also offers AI-assisted access to that behavioral data through its beta MCP server.",
@@ -11262,7 +11060,7 @@
           "headers": [
             {
               "name": "Authorization",
-              "description": "Fun Translations x402-issued bearer token. Use Bearer <token>.",
+              "description": "Fun Translations API bearer token. Use Bearer <token>.",
               "isRequired": true,
               "isSecret": true
             }
@@ -11395,12 +11193,6 @@
           "url": "https://api.galileo.ai/mcp/http/mcp",
           "headers": [
             {
-              "name": "Accept",
-              "description": "Shown in the MCP client configuration example.",
-              "isRequired": true,
-              "isSecret": false
-            },
-            {
               "name": "Galileo-API-Key",
               "description": "Galileo API key. Use <token>.",
               "isRequired": true,
@@ -11521,9 +11313,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.genspark/mcp",
       "title": "Genspark AI Slides",
-      "description": "Genspark is an AI workspace with products for slides, documents, spreadsheets, coding, design, and other agent-driven tasks. Its help center describes a multi-product AI platform with integrations through an MCP store and connected tools.",
+      "description": "Genspark AI Slides MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://www.genspark.ai/mcp/ai_slide",
+      "websiteUrl": "https://www.genspark.ai",
       "icons": [
         {
           "src": "https://integrations.sh/logo/genspark.ai"
@@ -11683,7 +11475,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "ai.glama/glama-mcp-inspector",
+      "name": "ai.glama/mcp",
       "title": "Glama  Inspector",
       "description": "Glama is an AI workspace centered on the Model Context Protocol, including an MCP registry, browser-based inspector, hosted connectors, and gateway products. It also offers an AI gateway that routes model requests through an OpenAI-compatible API.",
       "version": "1.0.0",
@@ -12124,27 +11916,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.goupword/mcp-server-2",
-      "title": "Goupword",
-      "description": "upword is an AI-powered content and publishing platform for agencies and local service businesses that aims to improve visibility in AI answer engines and search. It generates citation-oriented content and offers a WordPress publishing integration for customer sites.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/goupword.com/mcp-server-2/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/goupword.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://goupword.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.govtribe/mcp",
       "title": "GovTribe",
       "description": "GovTribe is a government contracting and grants intelligence platform that provides data on opportunities, awards, vendors, agencies, files, and related market activity. It also offers AI-oriented access to that data and workspace actions through its MCP server.",
@@ -12158,15 +11929,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://govtribe.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "GovTribe MCP API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://govtribe.com/mcp"
         }
       ]
     }
@@ -12426,15 +12189,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://app.guiaflow.pro/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "GuiaFlow API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://app.guiaflow.pro/mcp"
         }
       ]
     }
@@ -12547,6 +12302,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.hackmd/mcp",
+      "title": "HackMD",
+      "description": "HackMD is a collaborative Markdown workspace and knowledge base for individuals and teams. It lets users create, organize, publish, and manage notes, folders, teams, comments, versions, and related workflow automation such as webhooks.",
+      "version": "1.0.0",
+      "websiteUrl": "https://hackmd.io/@docs/mcp-server-setup",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/hackmd.io"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.hackmd.io/"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.usehalyard.mcp/mcp",
       "title": "Halyard",
       "description": "Halyard is an organizational context engine that indexes a team's knowledge into a graph and lets AI agents retrieve it or ask human experts through Slack. It provides MCP tools for knowledge search and updates, people and org data, expert conversations, and delivery metrics.",
@@ -12622,7 +12398,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.api.harmonic.ai"
         }
       ]
@@ -12707,21 +12483,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.healthex.io/mcp",
-          "headers": [
-            {
-              "name": "Content-Type",
-              "description": "JSON-RPC 2.0 over HTTP",
-              "isRequired": true,
-              "isSecret": false
-            },
-            {
-              "name": "Accept",
-              "description": "Regular MCP clients can request JSON or SSE responses per the MCP API reference",
-              "isRequired": true,
-              "isSecret": false
-            }
-          ]
+          "url": "https://api.healthex.io/mcp"
         }
       ]
     }
@@ -12876,7 +12638,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.optiversal/hibbett-mcp-server",
+      "name": "com.optiversal/mcp",
       "title": "Hibbett",
       "description": "Optiversal provides AI-powered catalog enrichment, landing pages, and retail content tools for ecommerce merchants. Its platform helps merchants publish and retrieve generated product, page, and enrichment data across customer-hosted Optiversal deployments.",
       "version": "1.0.0",
@@ -13060,15 +12822,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://hjarni.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Hjarni personal API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://hjarni.com/mcp"
         }
       ]
     }
@@ -13126,6 +12880,48 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.honeybadger/mcp-server",
+      "title": "Honeybadger",
+      "description": "Exposes mcp, http, cli for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.honeybadger.io/tools/mcp/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/honeybadger.io"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.honeybadger.io/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.honeybadger/eu-mcp",
+      "title": "Honeybadger  (EU region)",
+      "description": "Exposes mcp, http, cli for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.honeybadger.io/tools/mcp/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/honeybadger.io"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://eu-mcp.honeybadger.io/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "io.honeycomb.mcp/mcp",
       "title": "Honeycomb",
       "description": "Honeycomb provides observability tooling for querying and analyzing telemetry such as traces, events, metrics, SLOs, triggers, and boards. Its MCP server lets AI agents access and act on that Honeycomb data through the Model Context Protocol.",
@@ -13139,15 +12935,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.honeycomb.io/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Honeycomb API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.honeycomb.io/mcp"
         }
       ]
     }
@@ -13319,7 +13107,7 @@
           "headers": [
             {
               "name": "Authorization",
-              "description": "Hostodo MCP token. Use Bearer <token>.",
+              "description": "Hostodo developer token. Use Bearer <token>.",
               "isRequired": true,
               "isSecret": true
             }
@@ -13438,9 +13226,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.hubspot/mcp",
       "title": "HubSpot",
-      "description": "HubSpot is a customer platform and CRM for marketing, sales, service, content, commerce, and operations teams. It lets businesses manage customer data, automate workflows, and build integrations and custom extensions on top of its platform.",
+      "description": "HubSpot MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server",
+      "websiteUrl": "https://knowledge.hubspot.com/integrations/set-up-and-use-the-hubspot-connector-for-claude",
       "icons": [
         {
           "src": "https://integrations.sh/logo/hubspot.com"
@@ -13513,27 +13301,6 @@
         {
           "type": "streamable-http",
           "url": "https://www.pyxl.pro/api/mcp/aihumanize"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "pro.texthumanizer/mcp",
-      "title": "Humanizer PRO",
-      "description": "Humanizer PRO is a web service for rewriting draft text to sound more natural, scanning text for AI-style signals, and tracking word-balance usage across plans and integrations. It also offers hosted integrations for AI assistants and workflow tools using the same account balance.",
-      "version": "1.0.0",
-      "websiteUrl": "https://texthumanizer.pro/mcp-docs",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/texthumanizer.pro"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://texthumanizer.pro/mcp"
         }
       ]
     }
@@ -13641,7 +13408,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.icons8/icons8-mcp-server",
+      "name": "com.icons8/mcp",
       "title": "Icons8",
       "description": "Icons8 provides downloadable design assets such as icons, illustrations, photos, music, and related design tools. Its developer offering includes APIs and an MCP server for searching and retrieving icon assets.",
       "version": "1.0.0",
@@ -13663,27 +13430,6 @@
               "isSecret": true
             }
           ]
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.icons8/mcp-server",
-      "title": "Icons8",
-      "description": "Icons8 provides downloadable design assets such as icons, illustrations, photos, music, and related design tools. Its developer offering includes APIs and an MCP server for searching and retrieving icon assets.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/icons8.com/mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/icons8.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://icons8.com/.well-known/mcp/server-card.json"
         }
       ]
     }
@@ -13817,6 +13563,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.improvado/mcp",
+      "title": "Improvado",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/improvado.io/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/improvado.io"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://ai.improvado.io/experimental/agent/api/mcp-customer/v1/invoke/"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.inboxapp/mcp",
       "title": "Inboxapp",
       "description": "Inbox is a shared inbox and CRM platform for managing team conversations and outreach across messaging platforms such as Twitter/X. It lets teams read messages, manage contacts and threads, and automate campaign and follow-up workflows.",
@@ -13830,15 +13597,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.inboxapp.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Inboxapp API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.inboxapp.com/mcp"
         }
       ]
     }
@@ -13901,15 +13660,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.influencekit.com/mcp",
-          "headers": [
-            {
-              "name": "X-API-KEY",
-              "description": "InfluenceKit API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.influencekit.com/mcp"
         }
       ]
     }
@@ -13930,15 +13681,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.influencekit.com/mcp",
-          "headers": [
-            {
-              "name": "X-API-KEY",
-              "description": "InfluenceKit API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.influencekit.com/mcp"
         }
       ]
     }
@@ -14506,15 +14249,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.jars.lt/mcp",
-          "headers": [
-            {
-              "name": "x-api-key",
-              "description": "JARS API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.jars.lt/mcp"
         }
       ]
     }
@@ -14556,15 +14291,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.jentic.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Jentic Agent API Key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.jentic.com/mcp"
         }
       ]
     }
@@ -14677,15 +14404,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.builders.gojinko.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Jinko API key (`jnk_*`). Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.builders.gojinko.com/mcp"
         }
       ]
     }
@@ -14898,45 +14617,12 @@
           "url": "https://mcp.jumpseller.com",
           "headers": [
             {
-              "name": "X-LOGIN-KEY",
-              "description": "Store Login Key + Auth Token. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "X-AUTH-TOKEN",
-              "description": "Store Login Key + Auth Token. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
               "name": "Authorization",
               "description": "OAuth 2.0 app credentials (client ID + client secret). Use Bearer <token>.",
               "isRequired": true,
               "isSecret": true
             }
           ]
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "app.justfix/mcp",
-      "title": "JustFix",
-      "description": "JustFix is a UK home-repair booking service that connects homeowners, tenants, and landlords with vetted tradespeople for jobs such as plumbing, electrical, glazing, and other maintenance work. Its site also offers an AI-based job cost estimator before booking.",
-      "version": "1.0.0",
-      "websiteUrl": "https://justfix.app/ai-estimator-tool",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/justfix.app"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://estimator-mcp.justfix.app/mcp"
         }
       ]
     }
@@ -14978,15 +14664,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://www.kaggle.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Kaggle MCP token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://www.kaggle.com/mcp"
         }
       ]
     }
@@ -15099,21 +14777,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://kennel.work/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "kennel API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "x-api-key",
-              "description": "kennel API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://kennel.work/mcp"
         }
       ]
     }
@@ -15155,15 +14819,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.onkernel.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Kernel API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.onkernel.com/mcp"
         }
       ]
     }
@@ -15725,27 +15381,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "is.kronan/mcp",
-      "title": "Krónan",
-      "description": "Krónan is an Icelandic grocery retailer with an online SmartStore shopping platform. Its public developer-facing API supports product browsing, orders, checkout, shopping lists, recipes, addresses, delivery slots, and related account data.",
-      "version": "1.0.0",
-      "websiteUrl": "https://kronan.is/api/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/kronan.is"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://kronan.is/api/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.kubera/kubera-mcp-server-v1",
       "title": "Kubera   v1",
       "description": "Kubera is a personal finance and portfolio tracking service that aggregates assets, liabilities, and net worth information. It lets users view and export their portfolio data and connect that data to AI assistants.",
@@ -16017,6 +15652,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "co.launchllama.tools/launch-llama-tools-mcp-founder",
+      "title": "Launch Llama Tools  (founder tools)",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://tools.launchllama.co/developers/docs/mcp-install",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/tools.launchllama.co"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://tools.launchllama.co/mcp/founder"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "fr.leparisien/mcp",
       "title": "Le Parisien",
       "description": "Le Parisien is a French news publication website covering national, local, sports, culture, and business news. Its public site also offers subscriptions, podcasts, videos, games, and RSS feeds for readers.",
@@ -16134,12 +15790,6 @@
           "type": "streamable-http",
           "url": "https://kg.mcp.learningcommons.org/mcp",
           "headers": [
-            {
-              "name": "x-api-key",
-              "description": "Learning Commons API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
             {
               "name": "Authorization",
               "description": "Learning Commons API key. Use Bearer <token>.",
@@ -16471,9 +16121,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "app.linear/mcp",
       "title": "Linear",
-      "description": "Linear is a product development and issue tracking platform for planning roadmaps, managing projects, and coordinating software work. It provides workspaces where teams track issues, projects, documents, cycles, customers, and related development activity.",
+      "description": "Linear MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://linear.app/docs/mcp",
+      "websiteUrl": "https://integrations.sh/linear.app/linear/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/linear.app"
@@ -16616,49 +16266,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.lobehub/mcp-server",
-      "title": "Lobehub",
-      "description": "LobeHub is an AI agent collaboration platform where users create and work with persistent agent teammates, shared context, and multi-agent workflows. It also provides a marketplace for agents, MCP servers, and skills, with primary user-facing app flows hosted on app.lobehub.com.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/lobehub.com/mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/lobehub.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://lobehub.com/.well-known/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.lobehub/mcp-server-2",
-      "title": "Lobehub",
-      "description": "LobeHub is an AI agent collaboration platform where users create and work with persistent agent teammates, shared context, and multi-agent workflows. It also provides a marketplace for agents, MCP servers, and skills, with primary user-facing app flows hosted on app.lobehub.com.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/lobehub.com/mcp-server-2/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/lobehub.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://lobehub.com/.well-known/mcp/server-card.json"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.lobehub/lobehub-webmcp",
+      "name": "com.lobehub/mcp",
       "title": "LobeHub WebMCP",
       "description": "LobeHub is an AI agent collaboration platform where users create and work with persistent agent teammates, shared context, and multi-agent workflows. It also provides a marketplace for agents, MCP servers, and skills, with primary user-facing app flows hosted on app.lobehub.com.",
       "version": "1.0.0",
@@ -16714,6 +16322,27 @@
         {
           "type": "streamable-http",
           "url": "https://api-hub.localiza.com/genaichatapp-mcp/v1/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.trylode/mcp",
+      "title": "Lode",
+      "description": "Lode publishes verified, source-linked facts about apps and tools that integrate with platforms such as HubSpot, n8n, Netlify, QuickBooks Online, Shopify, Stripe, Supabase, Vercel, and Xero. It tracks capabilities, pricing, requirements, limitations, and recent changes for those integrations.",
+      "version": "1.0.0",
+      "websiteUrl": "https://trylode.io/agents/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/trylode.io"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://trylode.io/mcp"
         }
       ]
     }
@@ -17340,15 +16969,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.magichour.ai/",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Magic Hour API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.magichour.ai/"
         }
       ]
     }
@@ -17502,16 +17123,8 @@
       ],
       "remotes": [
         {
-          "type": "sse",
-          "url": "https://mcp.make.com",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Make MCP token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "type": "streamable-http",
+          "url": "https://mcp.make.com"
         }
       ]
     }
@@ -17724,18 +17337,6 @@
           "url": "https://mcp.marblecms.com/mcp",
           "headers": [
             {
-              "name": "Mcp-Marble-Api-Key",
-              "description": "Marble API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "X-Marble-Api-Key",
-              "description": "Marble API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
               "name": "Authorization",
               "description": "Marble API key. Use <token>.",
               "isRequired": true,
@@ -17858,27 +17459,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.olutely/mathly-mcp",
-      "title": "Mathly",
-      "description": "Olutely's widget service, operated by Spheric Admin Ltd, provides interactive widgets and basic app behavior inside ChatGPT. Its terms describe widget requests being handled by the company's own MCP servers without storing conversation content persistently.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/olutely.com/mathly-mcp/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/olutely.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://calculator.widgets.widget.olutely.com/calculator/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.mavolife/mcp",
       "title": "Mavo  connector",
       "description": "Mavo Life is a shared family and household organizer for calendars, lists, meals, people, notifications, and related household workflows. It lets families keep one shared plan and offers assistant-driven and API-driven ways to read and update that household data.",
@@ -17920,6 +17500,27 @@
         {
           "type": "streamable-http",
           "url": "https://chatgptcompanion.gateway.api.mcafee.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "ru.razgon.app.mcp/mcp",
+      "title": "Mcp",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/mcp.app.razgon.ru/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/mcp.app.razgon.ru"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.app.razgon.ru/mcp"
         }
       ]
     }
@@ -18211,7 +17812,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.mermaid.ai/mcp",
           "headers": [
             {
@@ -18291,11 +17892,11 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.shopware.meteor/mcp-server",
+      "name": "com.shopware.meteor/mcp",
       "title": "Meteor",
-      "description": "Shopware Meteor is Shopware's design system and documentation site for its component library, design tokens, icon kit, and UI guidelines. It also publishes machine-readable documentation for AI tools via an MCP server and llms.txt files.",
+      "description": "Meteor is Shopware’s design system and documentation site for UI components, design tokens, icons, and usage guidelines. It also provides AI-friendly access to that documentation through an MCP server and machine-readable text files.",
       "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/meteor.shopware.com/mcp-server/",
+      "websiteUrl": "https://meteor.shopware.com/raw/documentation/getting-started/agents.md",
       "icons": [
         {
           "src": "https://integrations.sh/logo/meteor.shopware.com"
@@ -18304,7 +17905,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://meteor.shopware.com/.well-known/mcp/server-card.json"
+          "url": "https://meteor.shopware.com/mcp"
         }
       ]
     }
@@ -18429,7 +18030,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.middesk.com/mcp",
           "headers": [
             {
@@ -18501,15 +18102,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://migma.ai/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Migma API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://migma.ai/mcp"
         }
       ]
     }
@@ -18552,6 +18145,48 @@
         {
           "type": "streamable-http",
           "url": "https://llms-apps.gw.coches.net/milanuncios/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "gg.mint/mcp-server",
+      "title": "Mint",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/mint.gg/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/mint.gg"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.mint.gg/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "gg.mint/mcp-server-2",
+      "title": "Mint",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/mint.gg/mcp-server-2/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/mint.gg"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mint.gg/mcp"
         }
       ]
     }
@@ -18987,15 +18622,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.morningscore.io/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Morningscore API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.morningscore.io/mcp"
         }
       ]
     }
@@ -19079,15 +18706,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.motherduck.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "MotherDuck access token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.motherduck.com/mcp"
         }
       ]
     }
@@ -19305,27 +18924,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "ai.mydeetz/mcp",
-      "title": "MyDeetz",
-      "description": "MyDeetz is a lead-generation service that lets businesses receive customer contact details from AI assistant conversations such as ChatGPT, without requiring a website contact form. It offers public business listing pages and delivers captured leads by email, with webhook delivery mentioned as a paid-plan feature.",
-      "version": "1.0.0",
-      "websiteUrl": "https://mydeetz.ai/llms.txt",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/mydeetz.ai"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://app.mydeetz.ai/api/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.myfitnesspal/mcp",
       "title": "MyFitnessPal",
       "description": "MyFitnessPal is a nutrition and fitness tracking service for logging food, exercise, calories, and related health goals. It provides apps and partner integrations around user diet and activity data.",
@@ -19465,15 +19063,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://nano.design/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "nano guest key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://nano.design/mcp"
         }
       ]
     }
@@ -19572,6 +19162,27 @@
         {
           "type": "streamable-http",
           "url": "https://openapi.natwest.com/mortgages/v1/mcp-server-mortgages/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.neartail/mcp",
+      "title": "Neartail",
+      "description": "Neartail provides software for businesses such as meal prep companies and canteens to create and manage online order forms and weekly changing menus. Its site also describes related form, payment, WhatsApp, and website-building tools.",
+      "version": "1.0.0",
+      "websiteUrl": "https://neartail.com/google-order-forms/neartail-mcp-server.html",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/neartail.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://neartail.com/mcp"
         }
       ]
     }
@@ -19705,20 +19316,41 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.netatmo/mcp",
-      "title": "Netatmo",
-      "description": "Netatmo makes connected home devices including weather stations, security cameras, alarms, and energy or home-control products. Its cloud services let users and third-party apps access device data, home events, and control features.",
+      "name": "com.netapi/mcp-server",
+      "title": "Netapi",
+      "description": "Exposes mcp, http for this service.",
       "version": "1.0.0",
-      "websiteUrl": "https://www.netatmo.com/.well-known/mcp/server-card.json",
+      "websiteUrl": "https://netapi.com/help/mcp/",
       "icons": [
         {
-          "src": "https://integrations.sh/logo/netatmo.com"
+          "src": "https://integrations.sh/logo/netapi.com"
         }
       ],
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://www.netatmo.com/.well-known/mcp/server-card.json"
+          "url": "https://mcp.netapi.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.netapi/netapi-mcp-public",
+      "title": "NetAPI   (public, no account)",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://netapi.com/help/mcp/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/netapi.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.netapi.com/mcp/public"
         }
       ]
     }
@@ -20008,6 +19640,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "dev.nightmail/mcp",
+      "title": "Nightmail",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/nightmail.dev/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/nightmail.dev"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://nightmail.dev/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "live.alpic/noodle-seed-mcp-server",
       "title": "Noodle Seed",
       "description": "Alpic is a cloud platform for building, deploying, hosting, and distributing MCP servers and ChatGPT apps. It also provides analytics, monitoring, testing, and related developer tooling for those AI-native applications.",
@@ -20083,7 +19736,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.notion.com/mcp"
         }
       ]
@@ -20104,7 +19757,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.notion.com/mcp"
         }
       ]
@@ -20125,7 +19778,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.notion.com/mcp"
         }
       ]
@@ -20147,15 +19800,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.usenotra.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Notra API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.usenotra.com/mcp"
         }
       ]
     }
@@ -20525,16 +20170,8 @@
       ],
       "remotes": [
         {
-          "type": "sse",
-          "url": "https://rest.onboard.io/mcp/rpc",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Onboard API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "type": "streamable-http",
+          "url": "https://rest.onboard.io/mcp/rpc"
         }
       ]
     }
@@ -20731,56 +20368,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.openlaunch.www/openlaunch-device-mcp",
-      "title": "openlaunch device",
-      "description": "openlaunch connects AI agents to owner-approved hardware, Linux host, and Home Assistant functions. It lets users pair devices, grant per-function access, issue actions, and inspect results through hosted services.",
-      "version": "1.0.0",
-      "websiteUrl": "https://www.openlaunch.dev/docs/agents",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/www.openlaunch.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.openlaunch.dev/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "openlaunch agent API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.openlaunch.www/openlaunch-documentation-mcp",
-      "title": "openlaunch documentation",
-      "description": "openlaunch connects AI agents to owner-approved hardware, Linux host, and Home Assistant functions. It lets users pair devices, grant per-function access, issue actions, and inspect results through hosted services.",
-      "version": "1.0.0",
-      "websiteUrl": "https://www.openlaunch.dev/docs/cli",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/www.openlaunch.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.openlaunch.dev/docs-mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.openlens/mcp",
       "title": "OpenLens",
       "description": "OpenLens is an AI visibility tracking product for agencies and teams. It measures how major AI platforms mention brands, competitors, topics, and cited sources, and provides dashboards, reports, and programmatic access to that data.",
@@ -20879,15 +20466,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://app.openpo.st/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "OpenPost API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://app.openpo.st/mcp"
         }
       ]
     }
@@ -20980,6 +20559,27 @@
         {
           "type": "streamable-http",
           "url": "https://api.optionscalc.app/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "one.ordi/mcp",
+      "title": "Ordi",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://ordi.one/features#mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/ordi.one"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://ordi.one/mcp"
         }
       ]
     }
@@ -21323,76 +20923,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.chroma/mcp",
-      "title": "Package Search",
-      "description": "Chroma provides open-source and managed cloud infrastructure for vector databases, search, embeddings, and ingestion workflows for AI applications. Its cloud offering includes hosted databases, managed sync from sources like GitHub/S3/web, and package-search tooling for AI agents.",
-      "version": "1.0.0",
-      "websiteUrl": "https://docs.trychroma.com/cloud/package-search/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/chroma.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://mcp.trychroma.com/package-search/v1",
-          "headers": [
-            {
-              "name": "x-chroma-token",
-              "description": "Chroma Cloud API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "Authorization",
-              "description": "Chroma Cloud API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.trychroma/mcp",
-      "title": "Package Search",
-      "description": "Chroma is an AI data platform and vector database for storing documents, embeddings, and metadata, then querying them with dense, sparse, hybrid, and full-text search. It is available as open-source self-hosted software and as the managed Chroma Cloud service.",
-      "version": "1.0.0",
-      "websiteUrl": "https://docs.trychroma.com/cloud/package-search/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/trychroma.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://mcp.trychroma.com/package-search/v1",
-          "headers": [
-            {
-              "name": "x-chroma-token",
-              "description": "Chroma Cloud API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "Authorization",
-              "description": "Chroma Cloud API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.paddle/paddle-mcp-server-live",
       "title": "Paddle   (live)",
       "description": "Paddle provides billing infrastructure for software and digital product companies, including subscriptions, pricing, checkout, invoicing, and related customer and revenue workflows. Its platform includes a developer-facing API and hosted AI-agent integrations for documentation access and account operations.",
@@ -21506,27 +21036,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.pagerduty.com/mcp",
-          "headers": [
-            {
-              "name": "Accept",
-              "description": "Required by the MCP endpoint spec.",
-              "isRequired": true,
-              "isSecret": false
-            },
-            {
-              "name": "Content-Type",
-              "description": "Required for JSON-RPC POST requests.",
-              "isRequired": true,
-              "isSecret": false
-            },
-            {
-              "name": "Authorization",
-              "description": "PagerDuty API token. Use Token token= <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.pagerduty.com/mcp"
         }
       ]
     }
@@ -21609,16 +21119,8 @@
       ],
       "remotes": [
         {
-          "type": "sse",
-          "url": "https://mcp.pane.money",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Pane API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "type": "streamable-http",
+          "url": "https://mcp.pane.money"
         }
       ]
     }
@@ -21791,6 +21293,35 @@
             {
               "name": "Authorization",
               "description": "API key and API secret. Use Bearer <token>.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.brasspage/pdf-ocr-mcp",
+      "title": "PDF OCR to Markdown  (Apify's  , one tool)",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://apify.com/brasspage/pdf-ocr-to-markdown",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/brasspage.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.apify.com?tools=brasspage/pdf-ocr-to-markdown",
+          "headers": [
+            {
+              "name": "Authorization",
+              "description": "Apify API token. Use Bearer <token>.",
               "isRequired": true,
               "isSecret": true
             }
@@ -22186,28 +21717,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "io.pinecone/mcp-server",
-      "title": "Pinecone",
-      "description": "Pinecone provides a managed vector database and related AI retrieval services, including inference and document-grounded assistant features. Developers use it to store embeddings, search and rank results, and build retrieval-augmented applications.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/pinecone.io/mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/pinecone.io"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.pinecone.io/.well-known/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "io.pinecone/pinecone-marketing-mcp",
+      "name": "io.pinecone/mcp",
       "title": "Pinecone Marketing",
       "description": "Pinecone provides a managed vector database and related AI retrieval services, including inference and document-grounded assistant features. Developers use it to store embeddings, search and rank results, and build retrieval-augmented applications.",
       "version": "1.0.0",
@@ -22240,7 +21750,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://remote.mcp.pipedream.net/v3",
           "headers": [
             {
@@ -22271,6 +21781,27 @@
         {
           "type": "streamable-http",
           "url": "https://premium.mcp.pitchbook.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.pitchlane/mcp",
+      "title": "Pitchlane",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.pitchlane.com/guides/mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/pitchlane.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.pitchlane.com/mcp"
         }
       ]
     }
@@ -22513,15 +22044,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.plushcap.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Plushcap API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.plushcap.com/mcp"
         }
       ]
     }
@@ -22669,6 +22192,27 @@
         {
           "type": "streamable-http",
           "url": "https://data.policynote.com/v0/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.polycoolapp/mcp",
+      "title": "Polycoolapp",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/polycoolapp.com/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/polycoolapp.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://polycoolapp.com/mcp"
         }
       ]
     }
@@ -22831,69 +22375,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.olutely/pricey-mcp",
-      "title": "Pricey",
-      "description": "Olutely's widget service, operated by Spheric Admin Ltd, provides interactive widgets and basic app behavior inside ChatGPT. Its terms describe widget requests being handled by the company's own MCP servers without storing conversation content persistently.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/olutely.com/pricey-mcp/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/olutely.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://price-alerts.widgets.widget.olutely.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.primitive/mcp-server",
-      "title": "Primitive",
-      "description": "Primitive provides programmatic email infrastructure for developers and AI agents, including sending outbound mail, receiving inbound mail, managed inboxes and domains, and hosted functions triggered by email. It also offers durable agent state storage and agent-facing integration surfaces such as REST, MCP, and CLI tools.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/primitive.dev/mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/primitive.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.primitive.dev/.well-known/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.primitive/mcp-server-2",
-      "title": "Primitive",
-      "description": "Primitive provides programmatic email infrastructure for developers and AI agents, including sending outbound mail, receiving inbound mail, managed inboxes and domains, and hosted functions triggered by email. It also offers durable agent state storage and agent-facing integration surfaces such as REST, MCP, and CLI tools.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/primitive.dev/mcp-server-2/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/primitive.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.primitive.dev/.well-known/mcp/server-card.json"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "dev.primitive/mcp-server-3",
       "title": "Primitive",
       "description": "Primitive provides programmatic email infrastructure for developers and AI agents, including sending outbound mail, receiving inbound mail, managed inboxes and domains, and hosted functions triggered by email. It also offers durable agent state storage and agent-facing integration surfaces such as REST, MCP, and CLI tools.",
@@ -22928,15 +22409,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://www.primitive.dev/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Primitive API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://www.primitive.dev/mcp"
         }
       ]
     }
@@ -22957,21 +22430,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.printhiv3d.com/v1/mcp",
-          "headers": [
-            {
-              "name": "x-api-key",
-              "description": "Print Hive API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "Authorization",
-              "description": "Print Hive bearer token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.printhiv3d.com/v1/mcp"
         }
       ]
     }
@@ -23356,18 +22815,12 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.publora.com",
           "headers": [
             {
               "name": "Authorization",
               "description": "Publora API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "x-publora-key",
-              "description": "Publora API key. Use <token>.",
               "isRequired": true,
               "isSecret": true
             }
@@ -23765,6 +23218,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "trade.quote/mcp",
+      "title": "Quote.Trade hosted",
+      "description": "Quote.Trade is a crypto dark-pool DEX that offers private fill-or-kill execution, streaming liquidity, and stablecoin-settled long and short market exposure. It combines off-chain private execution with publicly verifiable funding, balances, positions, and withdrawals on blockchain infrastructure.",
+      "version": "1.0.0",
+      "websiteUrl": "https://quote.trade/for-agents/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/quote.trade"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://quote.trade/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "app.vercel.quotecraft-ai-zeta/mcp",
       "title": "QuoteCraft AI",
       "description": "QuoteCraft AI is a deterministic quote builder for service businesses, exposed as a ChatGPT app. Its metadata lists supported service types, regions, tiers, and urgency options for quote generation.",
@@ -23883,21 +23357,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.rainbrand.com/mcp",
-          "headers": [
-            {
-              "name": "x-api-key",
-              "description": "Rainbrand API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "Authorization",
-              "description": "Rainbrand API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.rainbrand.com/mcp"
         }
       ]
     }
@@ -24086,15 +23546,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://rxresu.me/mcp",
-          "headers": [
-            {
-              "name": "x-api-key",
-              "description": "Reactive Resume API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://rxresu.me/mcp"
         }
       ]
     }
@@ -24466,7 +23918,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://www.redbus.com/mcp"
         }
       ]
@@ -24777,15 +24229,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.render.ai/mcp",
-          "headers": [
-            {
-              "name": "X-API-Key",
-              "description": "render.ai API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.render.ai/mcp"
         }
       ]
     }
@@ -25045,15 +24489,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://chatgpt-app.retellai.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Retell API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://chatgpt-app.retellai.com/mcp"
         }
       ]
     }
@@ -25210,9 +24646,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.rome2rio/mcp",
       "title": "Rome2Rio",
-      "description": "Rome2Rio is a travel search and trip-planning service that helps users compare multimodal routes between locations worldwide. Its public website focuses on consumer travel search and operator listing/contact workflows.",
+      "description": "Rome2Rio MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/rome2rio.com/rome2rio-mcp-server/",
+      "websiteUrl": "https://www.rome2rio.com/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/rome2rio.com"
@@ -25229,7 +24665,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.rootly/rootly-mcp-server",
+      "name": "com.rootly/mcp",
       "title": "Rootly",
       "description": "Rootly is an incident management platform for engineering teams that combines on-call, incident response, retrospectives, and status pages. It also offers AI-assisted workflows for managing incidents and related operational tasks.",
       "version": "1.0.0",
@@ -25243,48 +24679,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.rootly.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.rootly/rootly-mcp-server-sse",
-      "title": "Rootly   (SSE)",
-      "description": "Rootly is an incident management platform for engineering teams that combines on-call, incident response, retrospectives, and status pages. It also offers AI-assisted workflows for managing incidents and related operational tasks.",
-      "version": "1.0.0",
-      "websiteUrl": "https://docs.rootly.com/integrations/mcp-server",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/rootly.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "sse",
-          "url": "https://mcp.rootly.com/sse"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "dev.runready/mcp",
-      "title": "RunReady",
-      "description": "RunReady appears to provide AI-powered running-event tools such as course maps, pacing plans, route insights, and historic course weather. On the given domain, the publicly exposed integration surface is an MCP server.",
-      "version": "1.0.0",
-      "websiteUrl": "https://runready.dev/mcp",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/runready.dev"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://runready.dev/mcp"
         }
       ]
     }
@@ -25439,15 +24833,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.samva.dev",
-          "headers": [
-            {
-              "name": "X-API-Key",
-              "description": "Samva API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.samva.dev"
         }
       ]
     }
@@ -25478,7 +24864,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "io.sanity/mcp",
       "title": "Sanity",
-      "description": "Sanity is a content platform built around its Content Lake datastore and customizable Studio. It provides APIs and tooling for querying, updating, and managing content, plus AI-oriented products such as a hosted MCP server and Content Agent integrations.",
+      "description": "Sanity MCP server discovered by integrations.sh.",
       "version": "1.0.0",
       "websiteUrl": "https://www.sanity.io/docs/ai/mcp-server",
       "icons": [
@@ -25552,15 +24938,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.schedulin.app/mcp",
-          "headers": [
-            {
-              "name": "x-api-key",
-              "description": "Schedulin API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.schedulin.app/mcp"
         }
       ]
     }
@@ -25607,12 +24985,6 @@
             {
               "name": "Authorization",
               "description": "ScholarXIV API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "x-api-key",
-              "description": "ScholarXIV API key. Use <token>.",
               "isRequired": true,
               "isSecret": true
             }
@@ -25687,28 +25059,7 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.scrapersocial/mcp-server",
-      "title": "Scrapersocial",
-      "description": "ScraperSocial provides an API for retrieving publicly available data from social, video, commerce, maps, and developer platforms, including transcripts, summaries, profiles, posts, comments, reviews, and search results. It also offers an MCP server that exposes this data surface as tools for AI agents.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/scrapersocial.com/mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/scrapersocial.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://scrapersocial.com/.well-known/mcp/server-card.json"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.scrapersocial/scrapersocial-mcp-server",
+      "name": "com.scrapersocial/mcp",
       "title": "ScraperSocial",
       "description": "ScraperSocial provides an API for retrieving publicly available data from social, video, commerce, maps, and developer platforms, including transcripts, summaries, profiles, posts, comments, reviews, and search results. It also offers an MCP server that exposes this data surface as tools for AI agents.",
       "version": "1.0.0",
@@ -25742,21 +25093,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.scrapfly.io",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Scrapfly API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "X-API-Key",
-              "description": "Scrapfly API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.scrapfly.io"
         }
       ]
     }
@@ -25987,15 +25324,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.semaphoreci.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Semaphore service account API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.semaphoreci.com/mcp"
         }
       ]
     }
@@ -26150,15 +25479,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.sequenzy.com/v1/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Sequenzy API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.sequenzy.com/v1/mcp"
         }
       ]
     }
@@ -26426,27 +25747,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.shopware.meteor/shopware-meteor-mcp-server",
-      "title": "Shopware Meteor",
-      "description": "Shopware Meteor is Shopware's design system and documentation site for its component library, design tokens, icon kit, and UI guidelines. It also publishes machine-readable documentation for AI tools via an MCP server and llms.txt files.",
-      "version": "1.0.0",
-      "websiteUrl": "https://meteor.shopware.com/documentation/getting-started/agents",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/meteor.shopware.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://meteor.shopware.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.shortcut/mcp",
       "title": "Shortcut",
       "description": "Shortcut is a project management and issue tracking platform for software teams, with features for stories, epics, iterations, docs, roadmaps, and objectives. It lets teams organize and automate development work across a shared workspace.",
@@ -26545,27 +25845,6 @@
         {
           "type": "streamable-http",
           "url": "https://scholar.chatgptapps.sider.ai/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "io.siebly/mcp",
-      "title": "Siebly agent skill index",
-      "description": "Siebly publishes documentation, machine-readable indexes, and open-source package guidance for Node.js/JavaScript/TypeScript SDKs that integrate with third-party cryptocurrency exchanges. It is not itself an exchange or API provider; the documented SDKs target other domains.",
-      "version": "1.0.0",
-      "websiteUrl": "https://siebly.io/.well-known/agent-skills/siebly-crypto-exchange-api/SKILL.md",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/siebly.io"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://siebly.io/.well-known/agent-skills/index.json"
         }
       ]
     }
@@ -26799,6 +26078,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.siteglide/mcp",
+      "title": "Siteglide Cloud",
+      "description": "Exposes http, mcp, cli for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.siteglide.com/articles/9557608-cloud-mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/siteglide.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.siteglide.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.sixt/mcp",
       "title": "SIXT",
       "description": "SIXT MCP server discovered by integrations.sh.",
@@ -26854,15 +26154,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://be.skipcalls.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "SkipCalls API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://be.skipcalls.com/mcp"
         }
       ]
     }
@@ -27094,6 +26386,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.slidesgpt.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "app.slino/mcp",
+      "title": "Slino",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://slino.app/connect",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/slino.app"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://slino.app/mcp"
         }
       ]
     }
@@ -27404,6 +26717,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.sololemonx/mcp",
+      "title": "Sololemonx",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/sololemonx.com/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/sololemonx.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://sololemonx.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.sonicapply/sonicjobs-mcp",
       "title": "SonicJobs",
       "description": "Sonic Apply appears to provide hosted career or recruiting application experiences for employers and organizations. Publicly discoverable integration surfaces on this domain are limited to tenant-specific MCP endpoints for job and careers assistants.",
@@ -27488,6 +26822,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.spacefast/mcp",
+      "title": "Spacefast",
+      "description": "Spacefast is a publishing and hosting platform for AI-generated artifacts, websites, and apps. It lets users publish files or projects to permanent URLs with immutable versions, sharing controls, custom domains, and rollback.",
+      "version": "1.0.0",
+      "websiteUrl": "https://spacefast.com/docs/agents/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/spacefast.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.spacefast.com"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.spaceship/spaceship-mcp-server",
       "title": "Spaceship",
       "description": "Spaceship is a web services platform focused on domain registration and management, DNS, hosting, email, and domain marketplace features. Its public developer documentation currently centers on an API for managing domains, contacts, DNS records, transfers, and SellerHub listings.",
@@ -27553,7 +26908,7 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.specstream/mcp-server",
       "title": "Specstream",
-      "description": "SpecStream is a live-web data engine that finds, extracts, enriches, and monitors structured data from the web for teams and agents. It offers web search, page extraction, and larger quoted data-collection jobs, with results carrying source URLs and read times.",
+      "description": "Exposes mcp, http for this service.",
       "version": "1.0.0",
       "websiteUrl": "https://integrations.sh/specstream.ai/mcp-server/",
       "icons": [
@@ -27573,8 +26928,8 @@
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.specstream/specstream-mcp-server",
-      "title": "SpecStream",
-      "description": "SpecStream is a live-web data engine that finds, extracts, enriches, and monitors structured data from the web for teams and agents. It offers web search, page extraction, and larger quoted data-collection jobs, with results carrying source URLs and read times.",
+      "title": "Specstream",
+      "description": "Exposes mcp, http for this service.",
       "version": "1.0.0",
       "websiteUrl": "https://specstream.ai/docs/mcp",
       "icons": [
@@ -27585,15 +26940,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.specstream.ai/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "SpecStream API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.specstream.ai/mcp"
         }
       ]
     }
@@ -27635,15 +26982,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.speko.ai/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Speko API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.speko.ai/mcp"
         }
       ]
     }
@@ -27832,15 +27171,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.squirrelscan.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "squirrelscan API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.squirrelscan.com/mcp"
         }
       ]
     }
@@ -27860,22 +27191,8 @@
       ],
       "remotes": [
         {
-          "type": "sse",
-          "url": "https://api.stablebaseline.io/functions/v1/cloud-serve/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Stable Baseline MCP/API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "x-api-key",
-              "description": "Stable Baseline MCP/API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "type": "streamable-http",
+          "url": "https://api.stablebaseline.io/functions/v1/cloud-serve/mcp"
         }
       ]
     }
@@ -27939,6 +27256,27 @@
         {
           "type": "streamable-http",
           "url": "https://akqa-emea-starbucks-chatgpt-app.vercel.app/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "co.staticbox/mcp",
+      "title": "Staticbox",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://staticbox.co/agents.md?ref=integrations_sh",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/staticbox.co"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://staticbox.co/mcp"
         }
       ]
     }
@@ -28145,9 +27483,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.stripe/mcp",
       "title": "Stripe",
-      "description": "Stripe provides financial infrastructure for businesses, including online and in-person payments, billing, payouts, and related money-management products. Its platform supports businesses building payment, subscription, marketplace, treasury, and other financial workflows.",
+      "description": "Stripe MCP server discovered by integrations.sh.",
       "version": "1.0.0",
-      "websiteUrl": "https://docs.stripe.com/mcp",
+      "websiteUrl": "https://integrations.sh/stripe.com/stripe/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/stripe.com"
@@ -28156,21 +27494,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.stripe.com",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Stripe API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            },
-            {
-              "name": "Stripe-Account",
-              "description": "Stripe API key. Use <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.stripe.com"
         }
       ]
     }
@@ -28338,36 +27662,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.fullstory.com/mcp/subtext",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Subtext API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "co.success/mcp-server",
-      "title": "Success",
-      "description": "Success.co is an EOS-focused business operating platform for teams to manage goals, meetings, scorecards, to-dos, issues, and related company operating data. It also offers integrations with calendars, collaboration tools, AI assistants, and automation platforms.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/success.co/mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/success.co"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://marketing-site-8bh.pages.dev/.well-known/mcp/server-card.json"
+          "url": "https://api.fullstory.com/mcp/subtext"
         }
       ]
     }
@@ -28461,9 +27756,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.supabase/mcp",
       "title": "Supabase",
-      "description": "Supabase is a hosted Postgres-based backend platform that provides database, auth, storage, realtime, edge functions, and project-management tooling. It lets developers build apps on project-specific APIs and manage Supabase organizations and projects programmatically.",
+      "description": "Exposes mcp, http for this service.",
       "version": "1.0.0",
-      "websiteUrl": "https://supabase.com/docs/guides/ai-tools/mcp",
+      "websiteUrl": "https://integrations.sh/supabase.com/supabase/",
       "icons": [
         {
           "src": "https://integrations.sh/logo/supabase.com"
@@ -28753,15 +28048,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.taasky.ai/mcp/account",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Taasky account key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.taasky.ai/mcp/account"
         }
       ]
     }
@@ -28824,15 +28111,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://api.tally.so/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Tally API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://api.tally.so/mcp"
         }
       ]
     }
@@ -28853,15 +28132,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://tallyhand.xyz/api/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Tallyhand personal API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://tallyhand.xyz/api/mcp"
         }
       ]
     }
@@ -29368,7 +28639,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.tickettailor.ai/mcp"
         }
       ]
@@ -29433,27 +28704,6 @@
         {
           "type": "streamable-http",
           "url": "https://www.tiket.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.optiversal/tillys-mcp-server",
-      "title": "Tillys",
-      "description": "Optiversal provides AI-powered catalog enrichment, landing pages, and retail content tools for ecommerce merchants. Its platform helps merchants publish and retrieve generated product, page, and enrichment data across customer-hosted Optiversal deployments.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/optiversal.com/tillys-mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/optiversal.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://tillys.mcp.optiversal.com/mcp"
         }
       ]
     }
@@ -29685,6 +28935,27 @@
         {
           "type": "sse",
           "url": "https://mcp.tonita.co/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "co.launchllama.tools/mcp-server",
+      "title": "Tools",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://tools.launchllama.co/developers/docs/mcp-install",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/tools.launchllama.co"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://tools.launchllama.co/mcp"
         }
       ]
     }
@@ -30037,16 +29308,8 @@
       ],
       "remotes": [
         {
-          "type": "sse",
-          "url": "https://www.tredict.com/api/mcp/v2/",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Personal API token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "type": "streamable-http",
+          "url": "https://www.tredict.com/api/mcp/v2/"
         }
       ]
     }
@@ -30341,27 +29604,6 @@
         {
           "type": "streamable-http",
           "url": "https://trykopi.ai/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "io.tubi/mcp",
-      "title": "Tubi",
-      "description": "Tubi is an ad-supported streaming service for movies, TV shows, and live content. Its public web presence is centered on consumer streaming at tubi.tv.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/tubi.io/tubi-mcp/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/tubi.io"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://openai-app-mcp.main-production-custom.production.k8s.tubi.io/mcp"
         }
       ]
     }
@@ -30717,7 +29959,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp-api.unified.to/mcp",
           "variables": {
             "region": {
@@ -31036,15 +30278,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://agents.uploads.sh/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "uploads.sh workspace token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://agents.uploads.sh/mcp"
         }
       ]
     }
@@ -31086,15 +30320,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.upstash.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Upstash Developer API credentials (account email + API key). Use Basic <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.upstash.com/mcp"
         }
       ]
     }
@@ -31152,15 +30378,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.upsun.com/mcp",
-          "headers": [
-            {
-              "name": "enable-write",
-              "description": "Optional header to enable write operations; otherwise the server defaults to read-only operations.",
-              "isRequired": true,
-              "isSecret": false
-            }
-          ]
+          "url": "https://mcp.upsun.com/mcp"
         }
       ]
     }
@@ -31189,27 +30407,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.goupword/upword-mcp-server",
-      "title": "upword",
-      "description": "upword is an AI-powered content and publishing platform for agencies and local service businesses that aims to improve visibility in AI answer engines and search. It generates citation-oriented content and offers a WordPress publishing integration for customer sites.",
-      "version": "1.0.0",
-      "websiteUrl": "https://www.goupword.com/.well-known/oauth-protected-resource",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/goupword.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://www.goupword.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.upwork.mcp/mcp",
       "title": "Upwork",
       "description": "Upwork is an online marketplace for hiring freelancers and managing client-freelancer work. Its MCP offering connects compatible AI agents to a user's Upwork account so they can perform Upwork actions from those tools.",
@@ -31224,27 +30421,6 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.upwork.com/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.upwork/mcp",
-      "title": "Upwork",
-      "description": "Upwork is an online work marketplace that connects businesses with independent professionals for hiring, contracting, collaboration, and payments. It offers marketplace and account features for clients, freelancers, agencies, and enterprise hiring workflows.",
-      "version": "1.0.0",
-      "websiteUrl": "https://integrations.sh/upwork.com/upwork-mcp-server/",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/upwork.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "sse",
-          "url": "https://edge.upwork.com/api/v4/upw-chatgpt-app/mcp/"
         }
       ]
     }
@@ -31281,6 +30457,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.usemalleable/mcp",
+      "title": "Usemalleable",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/usemalleable.com/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/usemalleable.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://usemalleable.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "nl.vakantiediscounter/mcp",
       "title": "VakantieDiscounter",
       "description": "VakantieDiscounter is a Dutch online travel company that sells package holidays combining flights and accommodation to destinations worldwide. Its website focuses on searching and booking vacation packages, including sun holidays, city trips, last minutes, and all-inclusive trips.",
@@ -31295,6 +30492,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.vakantiediscounter.nl"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "br.com.valorbrain/mcp",
+      "title": "Valorbrain",
+      "description": "Exposes mcp, http, cli for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.valorbrain.com.br/docs/mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/valorbrain.com.br"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcpbrain.valor.digital/mcp"
         }
       ]
     }
@@ -31933,15 +31151,7 @@
       "remotes": [
         {
           "type": "sse",
-          "url": "https://mcp.waldo.fyi",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Waldo API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.waldo.fyi"
         }
       ]
     }
@@ -31963,6 +31173,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.waldo.fyi/strategy"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.sololemonx.wall/mcp",
+      "title": "Wall",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/wall.sololemonx.com/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/wall.sololemonx.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://wall.sololemonx.com/mcp"
         }
       ]
     }
@@ -32005,6 +31236,27 @@
         {
           "type": "streamable-http",
           "url": "https://bixby.prod.walmart.com/v1/client/oai/tenant/walmart-us/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.wander/mcp",
+      "title": "Wander",
+      "description": "Wander is a hospitality company that offers luxury smart vacation-home bookings and software for property operators under the WanderOS brand. Its public website includes booking information, help content, and AI-friendly markdown property data.",
+      "version": "1.0.0",
+      "websiteUrl": "https://wander.com/llms.txt",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/wander.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "sse",
+          "url": "https://wander.com/mcp"
         }
       ]
     }
@@ -32413,9 +31665,9 @@
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.windsor/mcp",
       "title": "Windsor",
-      "description": "Windsor.ai is a marketing and business data integration platform that connects hundreds of advertising, analytics, CRM, e-commerce, and warehouse sources to BI tools, databases, spreadsheets, and AI assistants. It standardizes and syncs that data so users can query, analyze, and in some cases take write actions from connected tools.",
+      "description": "Windsor.ai is a no-code data integration platform for connecting marketing, advertising, analytics, e-commerce, CRM, and database sources to reporting destinations and AI tools. It lets users query connected business data and, for some connectors, perform write actions such as campaign management.",
       "version": "1.0.0",
-      "websiteUrl": "https://mcp.windsor.ai/",
+      "websiteUrl": "https://mcp.windsor.ai/docs",
       "icons": [
         {
           "src": "https://integrations.sh/logo/windsor.ai"
@@ -32488,6 +31740,27 @@
         {
           "type": "streamable-http",
           "url": "https://www.southeasthre.com/_api/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.wizard404/mcp",
+      "title": "Wizard404",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/wizard404.com/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/wizard404.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://wizard404.com/mcp"
         }
       ]
     }
@@ -32592,15 +31865,28 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://mcp.wrike.com/app/mcp/stream",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Wrike permanent access token. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://mcp.wrike.com/app/mcp/stream"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.writestack/mcp",
+      "title": "Writestack",
+      "description": "Exposes mcp for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/writestack.io/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/writestack.io"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://www.writestack.io/api/mcp/mcp"
         }
       ]
     }
@@ -32734,27 +32020,6 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.xero/mcp",
-      "title": "Xero",
-      "description": "Xero provides cloud accounting and related business-management software for small businesses, including invoicing, payroll, reporting, files, and financial integrations. Its platform also supports connected apps and custom integrations for Xero organisations and accounting practices.",
-      "version": "1.0.0",
-      "websiteUrl": "https://github.com/XeroAPI/xero-mcp-server",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/xero.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "streamable-http",
-          "url": "https://api.xero.com"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.xquik/xquik-mcp-server",
       "title": "Xquik",
       "description": "Xquik is a third-party service for searching public X data, exporting results, monitoring accounts or keywords, and publishing from connected X accounts. It also provides agent-facing access through MCP and related discovery metadata.",
@@ -32768,15 +32033,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://xquik.com/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Xquik API Key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://xquik.com/mcp"
         }
       ]
     }
@@ -32847,6 +32104,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "tr.com.boyner/mcp",
+      "title": "Yapay Zeka'nın Boyner'i",
+      "description": "Boyner is a Turkish multi-brand retail and e-commerce company selling fashion, cosmetics, sports, accessories, home, and electronics through stores and boyner.com.tr. Its website also advertises an AI-powered gift assistant and same-day delivery options in some areas.",
+      "version": "1.0.0",
+      "websiteUrl": "https://boyner.com.tr/llms.txt",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/boyner.com.tr"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp-backend.boyner.com.tr/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "ai.virtuoso/mcp",
       "title": "Yardi Virtuoso",
       "description": "Yardi Virtuoso is an AI platform from Yardi for real estate workflows and enterprise data access. The virtuoso.ai domain appears to host the product’s remote MCP connector endpoint.",
@@ -32902,15 +32180,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://cloud.yepcode.io/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "YepCode API Credential. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://cloud.yepcode.io/mcp"
         }
       ]
     }
@@ -32931,15 +32201,7 @@
       "remotes": [
         {
           "type": "streamable-http",
-          "url": "https://agents.yoshi.ai/mcp",
-          "headers": [
-            {
-              "name": "Authorization",
-              "description": "Yoshi API key. Use Bearer <token>.",
-              "isRequired": true,
-              "isSecret": true
-            }
-          ]
+          "url": "https://agents.yoshi.ai/mcp"
         }
       ]
     }
@@ -33045,6 +32307,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp.zapier.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.zaraftis/mcp",
+      "title": "Zaraftis",
+      "description": "Zaraftis is an AI visibility and generative engine optimization platform that measures how brands appear in AI-generated search answers and which sources those systems cite. It helps teams run visibility checks, scans, audits, and related reporting across AI answer engines.",
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.zaraftis.com/agent-quickstart",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/zaraftis.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.zaraftis.com/mcp"
         }
       ]
     }
@@ -33205,7 +32488,7 @@
       ],
       "remotes": [
         {
-          "type": "sse",
+          "type": "streamable-http",
           "url": "https://mcp.zoho.in/"
         }
       ]
@@ -33549,6 +32832,27 @@
         {
           "type": "streamable-http",
           "url": "https://enechange.jp/api/apps_in_chatgpt/v1/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.lianxiaozhi/mcp",
+      "title": "链小知",
+      "description": "链小知 is a Chinese-language blockchain news aggregation and briefing site. It curates crypto news, hot topics, daily digests, knowledge pages, and tool guides with links back to original sources.",
+      "version": "1.0.0",
+      "websiteUrl": "https://lianxiaozhi.com/agent",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/lianxiaozhi.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://lianxiaozhi.com/api/mcp"
         }
       ]
     }
