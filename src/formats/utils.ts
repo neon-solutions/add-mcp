@@ -85,16 +85,16 @@ export function isBareServerMap(obj: unknown): boolean {
   return values.length > 0 && values.every(looksLikeServerEntry);
 }
 
-export function jsoncPath(configKey: string): string[] {
-  return configKey === ROOT_CONFIG_KEY ? [] : configKey.split(".");
+/** `\.` is a dot inside one key, as in Amp's `amp\.mcpServers`. */
+export function configKeyPath(configKey: string): string[] {
+  if (configKey === ROOT_CONFIG_KEY) {
+    return [];
+  }
+  return configKey.split(/(?<!\\)\./).map((key) => key.replaceAll("\\.", "."));
 }
 
 export function getNestedValue(obj: ConfigFile, path: string): unknown {
-  if (path === ROOT_CONFIG_KEY) {
-    return obj;
-  }
-
-  const keys = path.split(".");
+  const keys = configKeyPath(path);
   let current: unknown = obj;
 
   for (const key of keys) {

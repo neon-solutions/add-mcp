@@ -609,6 +609,84 @@ await test("github-copilot-cli local does not write .vscode/mcp.json", () => {
   assert.ok(existsSync(join(dir, ".mcp.json")));
 });
 
+await test("Amp upsert, list, and remove use the top-level amp.mcpServers key", async () => {
+  const dir = createTempDir();
+  const settingsPath = join(dir, ".amp", "settings.json");
+  mkdirSync(join(dir, ".amp"));
+  writeFileSync(
+    settingsPath,
+    '{\n  // team settings\n  "amp.notifications.enabled": false,\n  "amp.mcpServers": {\n    "existing": { "url": "https://e.example.com/mcp" }\n  }\n}\n',
+  );
+
+  const installed = upsertServer(
+    "amp",
+    "neon",
+    { type: "http", url: "https://mcp.neon.tech/mcp" },
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const raw = readFileSync(settingsPath, "utf-8");
+  assert.ok(raw.includes("// team settings"));
+  assert.deepStrictEqual(jsonc.parse(raw), {
+    "amp.notifications.enabled": false,
+    "amp.mcpServers": {
+      existing: { url: "https://e.example.com/mcp" },
+      neon: { url: "https://mcp.neon.tech/mcp" },
+    },
+  });
+
+  const [amp] = await listInstalledServers({ agents: ["amp"], cwd: dir });
+  assert.ok(amp);
+  assert.deepStrictEqual(
+    amp.servers.map((server) => [server.serverName, server.configKey]),
+    [
+      ["existing", "amp\\.mcpServers"],
+      ["neon", "amp\\.mcpServers"],
+    ],
+  );
+
+  const removed = removeServer("amp", "existing", { local: true, cwd: dir });
+  assert.ok(removed.success);
+  assert.strictEqual(removed.removed, true);
+  assert.deepStrictEqual(readJsonc(settingsPath)["amp.mcpServers"], {
+    neon: { url: "https://mcp.neon.tech/mcp" },
+  });
+});
+
+await test("Amp writes settings.jsonc only when it is the only settings file", () => {
+  const onlyJsonc = createTempDir();
+  mkdirSync(join(onlyJsonc, ".amp"));
+  writeFileSync(join(onlyJsonc, ".amp", "settings.jsonc"), "{}\n");
+  assert.ok(
+    upsertServer("amp", "neon", remote("https://mcp.neon.tech/mcp"), {
+      local: true,
+      cwd: onlyJsonc,
+    }).success,
+  );
+  assert.ok(existsSync(join(onlyJsonc, ".amp", "settings.jsonc")));
+  assert.ok(!existsSync(join(onlyJsonc, ".amp", "settings.json")));
+  assert.ok(
+    readJsonc(join(onlyJsonc, ".amp", "settings.jsonc"))["amp.mcpServers"],
+  );
+
+  const both = createTempDir();
+  mkdirSync(join(both, ".amp"));
+  writeFileSync(join(both, ".amp", "settings.jsonc"), "{}\n");
+  writeFileSync(join(both, ".amp", "settings.json"), "{}\n");
+  assert.ok(
+    upsertServer("amp", "neon", remote("https://mcp.neon.tech/mcp"), {
+      local: true,
+      cwd: both,
+    }).success,
+  );
+  assert.strictEqual(
+    readFileSync(join(both, ".amp", "settings.jsonc"), "utf-8"),
+    "{}\n",
+  );
+  assert.ok(readJson(join(both, ".amp", "settings.json"))["amp.mcpServers"]);
+});
+
 await test("github-copilot-cli list and remove work on a bare project map", async () => {
   const dir = createTempDir();
   writeFileSync(

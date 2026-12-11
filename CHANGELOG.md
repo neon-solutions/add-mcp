@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - add the `openclaw` agent. It installs globally into `mcp.servers` in `openclaw.json`, found the way OpenClaw finds it (`OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`, `OPENCLAW_HOME`, default `~/.openclaw/openclaw.json`); `--timeout` is written as `requestTimeoutMs`.
+- add the `devin` agent for Devin CLI and Devin Local in Devin Desktop. Project installs write `.devin/mcp_config.json` and global installs write `$XDG_CONFIG_HOME/devin/mcp_config.json` (default `~/.config/devin`, `%APPDATA%\devin` on Windows); `--scopes` is written as `oauthScopes`.
+- add the `amp` agent (alias `ampcode`). It writes the `amp.mcpServers` key in `.amp/settings.json` for project installs and `$XDG_CONFIG_HOME/amp/settings.json` (default `~/.config/amp/settings.json`) for global installs, keeping the file's other settings and comments.
 
 ## [2.7.0] - 2026-12-02
 

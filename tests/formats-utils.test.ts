@@ -14,6 +14,7 @@ import {
   ROOT_CONFIG_KEY,
   isBareServerMap,
 } from "../src/formats/index.js";
+import { configKeyPath } from "../src/formats/utils.js";
 
 let passed = 0;
 let failed = 0;
@@ -149,6 +150,23 @@ test("dropReplacedServers is a no-op when the config key is missing", () => {
   dropReplacedServers(existing, incoming, "mcp_servers");
 
   assert.deepStrictEqual(existing, { unrelated: true });
+});
+
+test("configKeyPath splits on dots and keeps escaped dots in one key", () => {
+  assert.deepStrictEqual(configKeyPath(ROOT_CONFIG_KEY), []);
+  assert.deepStrictEqual(configKeyPath("mcpServers"), ["mcpServers"]);
+  assert.deepStrictEqual(configKeyPath("mcp.servers"), ["mcp", "servers"]);
+  assert.deepStrictEqual(configKeyPath("amp\\.mcpServers"), ["amp.mcpServers"]);
+});
+
+test("getNestedValue reads a key that contains a dot", () => {
+  const obj = {
+    "amp.mcpServers": { neon: { url: "https://mcp.neon.tech/mcp" } },
+    amp: { mcpServers: { wrong: {} } },
+  };
+  assert.deepStrictEqual(getNestedValue(obj, "amp\\.mcpServers"), {
+    neon: { url: "https://mcp.neon.tech/mcp" },
+  });
 });
 
 test("getNestedValue with ROOT_CONFIG_KEY returns the object", () => {

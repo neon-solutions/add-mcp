@@ -166,6 +166,25 @@ function getKiloConfigDir(): string {
   return join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "kilo");
 }
 
+/**
+ * Devin reads `$XDG_CONFIG_HOME/devin`, defaulting to `~/.config/devin` on
+ * macOS too, and `%APPDATA%\devin` on Windows.
+ */
+function getDevinConfigDir(): string {
+  if (process.platform === "win32") {
+    return join(
+      process.env.APPDATA || join(home, "AppData", "Roaming"),
+      "devin",
+    );
+  }
+  return join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "devin");
+}
+
+/** Amp reads `$XDG_CONFIG_HOME/amp`, defaulting to `~/.config/amp` on every platform. */
+function getAmpConfigDir(): string {
+  return join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "amp");
+}
+
 function shortenPath(fullPath: string): string {
   if (fullPath.startsWith(home)) {
     return fullPath.replace(home, "~");
@@ -714,6 +733,47 @@ function transformOpenClawConfig(
   return remote;
 }
 
+/**
+ * Devin writes an explicit `transport` on every entry, as `devin mcp add`
+ * does. See https://cli.devin.ai/docs/extensibility/mcp/configuration.
+ */
+function transformDevinConfig(
+  _serverName: string,
+  config: McpServerConfig,
+): unknown {
+  if (!config.url) {
+    return { ...buildStandardLocal(config), transport: "stdio" };
+  }
+
+  const remote: Record<string, unknown> = {
+    url: config.url,
+    transport: config.type === "sse" ? "sse" : "http",
+  };
+  if (config.headers && Object.keys(config.headers).length > 0) {
+    remote.headers = config.headers;
+  }
+  if (config.oauthScopes && config.oauthScopes.length > 0) {
+    remote.oauthScopes = config.oauthScopes;
+  }
+  return remote;
+}
+
+/** Amp infers stdio from `command` and negotiates the remote transport itself. */
+function transformAmpConfig(
+  _serverName: string,
+  config: McpServerConfig,
+): unknown {
+  if (!config.url) {
+    return buildStandardLocal(config);
+  }
+
+  const remote: Record<string, unknown> = { url: config.url };
+  if (config.headers && Object.keys(config.headers).length > 0) {
+    remote.headers = config.headers;
+  }
+  return remote;
+}
+
 function headersWithoutAuthorization(
   headers: Record<string, string>,
 ): Record<string, string> {
@@ -1003,6 +1063,22 @@ function resolveMcporterConfigPath(
   return globalJsonPath;
 }
 
+/** Amp reads `settings.json`, or `settings.jsonc` when that is the only file. */
+function resolveAmpConfigPath(
+  agent: AgentConfig,
+  options: { local: boolean; cwd: string },
+): string {
+  const jsonPath =
+    options.local && agent.localConfigPath
+      ? join(options.cwd, agent.localConfigPath)
+      : join(getAmpConfigDir(), "settings.json");
+  const jsoncPath = `${jsonPath}c`;
+  if (!existsSync(jsonPath) && existsSync(jsoncPath)) {
+    return jsoncPath;
+  }
+  return jsonPath;
+}
+
 function resolveOpenCodeConfigPath(
   agent: AgentConfig,
   options: { local: boolean; cwd: string },
@@ -1106,6 +1182,23 @@ function resolveKiloCodeConfigPath(
 }
 
 export const agents: Record<AgentType, AgentConfig> = {
+  amp: {
+    name: "amp",
+    displayName: "Amp",
+    configPath: join(getAmpConfigDir(), "settings.json"),
+    localConfigPath: ".amp/settings.json",
+    projectDetectPaths: [".amp"],
+    configKey: "amp\\.mcpServers",
+    format: "json",
+    supportedTransports: ["stdio", "http", "sse"],
+    supportedFields: [],
+    detectGlobalInstall: async () => {
+      return existsSync(getAmpConfigDir());
+    },
+    resolveConfigPath: resolveAmpConfigPath,
+    transformConfig: transformAmpConfig,
+  },
+
   antigravity: {
     name: "antigravity",
     displayName: "Antigravity",
@@ -1217,6 +1310,26 @@ export const agents: Record<AgentType, AgentConfig> = {
       return existsSync(join(home, ".cursor"));
     },
     transformConfig: transformCursorConfig,
+  },
+
+  devin: {
+    name: "devin",
+    displayName: "Devin",
+    configPath: join(getDevinConfigDir(), "mcp_config.json"),
+    localConfigPath: ".devin/mcp_config.json",
+    projectDetectPaths: [".devin"],
+    configKey: "mcpServers",
+    format: "json",
+    supportedTransports: ["stdio", "http", "sse"],
+    supportedFields: ["scopes"],
+    resolveConfigPath: (agent, { local, cwd }) =>
+      local && agent.localConfigPath
+        ? join(cwd, agent.localConfigPath)
+        : join(getDevinConfigDir(), "mcp_config.json"),
+    detectGlobalInstall: async () => {
+      return existsSync(getDevinConfigDir());
+    },
+    transformConfig: transformDevinConfig,
   },
 
   "factory-droid": {

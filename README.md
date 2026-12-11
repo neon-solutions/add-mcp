@@ -2,7 +2,7 @@
 
 Add MCP servers to your favorite coding agents with a single command.
 
-Supports **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **VS Code**, **Grok Build** and [20 more](#supported-agents).
+Supports **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **VS Code**, **Grok Build** and [22 more](#supported-agents).
 
 Docs and registry: [add-mcp.com](https://add-mcp.com)
 
@@ -52,6 +52,7 @@ MCP servers can be installed to any of these agents:
 
 | Agent                  | `--agent`            | Project Path                                                                  | Global Path                                                                                                     |
 | ---------------------- | -------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Amp                    | `amp`                | `.amp/settings.json` (or existing `.amp/settings.jsonc`)                      | `~/.config/amp/settings.json` (or existing `~/.config/amp/settings.jsonc`)                                      |
 | Antigravity            | `antigravity`        | -                                                                             | `~/.gemini/config/mcp_config.json` (shared by Antigravity, Antigravity IDE, and Antigravity CLI)                |
 | Cline VSCode Extension | `cline`              | -                                                                             | `~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
 | Cline CLI              | `cline-cli`          | -                                                                             | `~/.cline/data/settings/cline_mcp_settings.json`                                                                |
@@ -59,6 +60,7 @@ MCP servers can be installed to any of these agents:
 | Claude Desktop         | `claude-desktop`     | -                                                                             | `~/Library/Application Support/Claude/claude_desktop_config.json`                                               |
 | Codex                  | `codex`              | `.codex/config.toml`                                                          | `~/.codex/config.toml`                                                                                          |
 | Cursor                 | `cursor`             | `.cursor/mcp.json`                                                            | `~/.cursor/mcp.json`                                                                                            |
+| Devin                  | `devin`              | `.devin/mcp_config.json`                                                      | `~/.config/devin/mcp_config.json` (shared by Devin CLI and Devin Desktop)                                       |
 | Factory Droid          | `factory-droid`      | `.factory/mcp.json`                                                           | `~/.factory/mcp.json`                                                                                           |
 | fx                     | `fx`                 | -                                                                             | `~/.fx/mcp.json`                                                                                                |
 | Gemini CLI             | `gemini-cli`         | `.gemini/settings.json`                                                       | `~/.gemini/settings.json`                                                                                       |
@@ -79,7 +81,11 @@ MCP servers can be installed to any of these agents:
 | Windsurf               | `windsurf`           | -                                                                             | `~/.codeium/windsurf/mcp_config.json`                                                                           |
 | Zed                    | `zed`                | `.zed/settings.json`                                                          | `~/Library/Application Support/Zed/settings.json`                                                               |
 
-**Aliases:** `codeium`, `cascade` → `windsurf`, `cline-vscode` → `cline`, `gemini` → `gemini-cli`, `github-copilot` → `vscode`, `grok` → `grok-build`, `kilo`, `kilocode` → `kilo-code`, `kimi` → `kimi-code`, `kiro` → `kiro-cli`, `mastra` → `mastracode`, `pi-agent` → `pi`
+**Aliases:** `ampcode` → `amp`, `codeium`, `cascade` → `windsurf`, `cline-vscode` → `cline`, `gemini` → `gemini-cli`, `github-copilot` → `vscode`, `grok` → `grok-build`, `kilo`, `kilocode` → `kilo-code`, `kimi` → `kimi-code`, `kiro` → `kiro-cli`, `mastra` → `mastracode`, `pi-agent` → `pi`
+
+Amp keeps MCP servers under the `amp.mcpServers` key in `settings.json`, next to its other `amp.*` settings; add-mcp edits only that entry and keeps the file's comments. Amp starts servers from a project's `.amp/settings.json` only after you approve them, with `amp mcp approve <name>` or the prompt in Amp. `--timeout` and `--scopes` are dropped for Amp with a warning.
+
+Devin CLI and Devin Local in Devin Desktop (formerly Windsurf) share the Devin files. By default, Devin also imports `~/.codeium/windsurf/mcp_config.json`, which the `windsurf` agent writes, and the Devin entry wins when both files name the same server. Devin's Next and Insiders channels import `~/.codeium/windsurf-next/mcp_config.json` and `~/.codeium/windsurf-insiders/mcp_config.json` instead, and `read_config_from.windsurf: false` turns the import off. A project install writes the committed `.devin/mcp_config.json`. Servers in the gitignored `.devin/mcp_config.local.json`, where `devin mcp add` writes by default, do not appear in `add-mcp list`.
 
 Mastra Code also reads project `.mcp.json` for Claude Code compatibility. add-mcp writes `.mastracode/mcp.json` so a mixed Claude + Mastra install does not share that file.
 
@@ -232,7 +238,7 @@ them into that client's native shape:
 | Field              | Flag                                | Supported by                                                                                                   | Mapped to                                                                                                                                                          |
 | ------------------ | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Timeout            | `--timeout`                         | Claude Code, Factory Droid, Gemini CLI, Grok Build, Hermes Agent, Kilo Code, Kimi Code, Kiro CLI, OpenClaw, Pi | `timeout` (milliseconds); Grok Build `tool_timeout_sec` (seconds), Hermes Agent `timeout` (seconds), Kimi Code `toolTimeoutMs`, OpenClaw and Pi `requestTimeoutMs` |
-| OAuth scopes       | `--scopes`                          | Cursor, Gemini CLI, Mastra Code                                                                                | Cursor `auth.scopes`, Gemini and Mastra Code `oauth.scopes`                                                                                                        |
+| OAuth scopes       | `--scopes`                          | Cursor, Devin, Gemini CLI, Mastra Code                                                                         | Cursor `auth.scopes`, Devin `oauthScopes`, Gemini and Mastra Code `oauth.scopes`                                                                                   |
 | Bearer token env   | `--bearer-token-env`                | fx                                                                                                             | `bearer_token_env`                                                                                                                                                 |
 | Tool auto-approval | `--auto-approve` / `--approve-tool` | Codex, Claude Code                                                                                             | Codex approval modes; Claude Code permission allow rules                                                                                                           |
 

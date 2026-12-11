@@ -117,7 +117,7 @@ interface McpServerConfig {
 
   // Capability-gated optional fields
   timeout?: number; // milliseconds; Claude Code, Factory Droid, Gemini CLI, Grok Build, Hermes Agent, Kilo Code, Kimi Code, Kiro CLI, OpenClaw, Pi
-  oauthScopes?: string[]; // Cursor, Gemini CLI, Mastra Code
+  oauthScopes?: string[]; // Cursor, Devin, Gemini CLI, Mastra Code
   autoApproveTools?: string[]; // Codex, Claude Code; [] = all tools
   bearerTokenEnv?: string; // fx writes bearer_token_env
 }
@@ -154,6 +154,7 @@ interface InstallResult {
 
 ```ts
 type AgentType =
+  | "amp"
   | "antigravity"
   | "cline"
   | "cline-cli"
@@ -161,6 +162,7 @@ type AgentType =
   | "claude-desktop"
   | "codex"
   | "cursor"
+  | "devin"
   | "factory-droid"
   | "fx"
   | "gemini-cli"
@@ -208,7 +210,11 @@ interface InstalledServer {
   agentType: AgentType;
   scope: "local" | "global";
   configPath: string;
-  /** Key in the config file this server was read from. `""` means the file root (a Copilot CLI bare name map). */
+  /**
+   * Key in the config file this server was read from. Dots separate nested keys, and `\.` is a dot
+   * inside one key: Amp reports `amp\.mcpServers` for the top-level `"amp.mcpServers"` key.
+   * `""` means the file root (a Copilot CLI bare name map).
+   */
   configKey: string;
 }
 ```

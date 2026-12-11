@@ -2686,6 +2686,228 @@ test("E2E CLI: OpenClaw installs, lists, and removes in the OPENCLAW_PROFILE con
   });
 });
 
+test("E2E CLI: Devin project install writes .devin/mcp_config.json", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const result = runCli(
+    [
+      "https://mcp.example.com/mcp",
+      "-a",
+      "devin",
+      "-y",
+      "--name",
+      "devin-remote",
+      "--scopes",
+      "read,write",
+    ],
+    projectDir,
+    homeDir,
+  );
+
+  if (result.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`,
+    );
+  }
+
+  const saved = JSON.parse(
+    readFileSync(join(projectDir, ".devin", "mcp_config.json"), "utf-8"),
+  );
+  assert.deepStrictEqual(saved.mcpServers["devin-remote"], {
+    url: "https://mcp.example.com/mcp",
+    transport: "http",
+    oauthScopes: ["read", "write"],
+  });
+});
+
+test("E2E CLI: Devin global install and remove follow XDG_CONFIG_HOME", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  const xdgDir = createTempDir();
+  const env = { XDG_CONFIG_HOME: xdgDir };
+
+  const install = runCli(
+    ["mcp-server-postgres", "-a", "devin", "-g", "-y", "--name", "pg"],
+    projectDir,
+    homeDir,
+    env,
+  );
+  if (install.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${install.stdout}\nSTDERR:\n${install.stderr}`,
+    );
+  }
+
+  const configPath = join(xdgDir, "devin", "mcp_config.json");
+  const saved = JSON.parse(readFileSync(configPath, "utf-8"));
+  assert.deepStrictEqual(saved.mcpServers.pg, {
+    command: "npx",
+    args: ["-y", "mcp-server-postgres"],
+    transport: "stdio",
+  });
+  assert.strictEqual(existsSync(join(homeDir, ".config", "devin")), false);
+
+  const remove = runCli(
+    ["remove", "pg", "-g", "-a", "devin", "-y"],
+    projectDir,
+    homeDir,
+    env,
+  );
+  if (remove.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${remove.stdout}\nSTDERR:\n${remove.stderr}`,
+    );
+  }
+  const after = JSON.parse(readFileSync(configPath, "utf-8"));
+  assert.deepStrictEqual(after.mcpServers, {});
+});
+
+test("E2E CLI: Devin treats an empty XDG_CONFIG_HOME as unset", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const install = runCli(
+    ["mcp-server-postgres", "-a", "devin", "-g", "-y", "--name", "pg"],
+    projectDir,
+    homeDir,
+    { XDG_CONFIG_HOME: "" },
+  );
+  assert.strictEqual(install.status, 0, `${install.stdout}\n${install.stderr}`);
+  assert.ok(existsSync(join(homeDir, ".config", "devin", "mcp_config.json")));
+  assert.strictEqual(existsSync(join(projectDir, "devin")), false);
+});
+
+test("E2E CLI: ampcode alias installs and removes in $XDG_CONFIG_HOME/amp/settings.json", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  const xdgDir = createTempDir();
+  const env = { XDG_CONFIG_HOME: xdgDir };
+  const settingsPath = join(xdgDir, "amp", "settings.json");
+  mkdirSync(join(xdgDir, "amp"));
+  writeFileSync(
+    settingsPath,
+    JSON.stringify({ "amp.notifications.enabled": false }, null, 2),
+  );
+
+  const install = runCli(
+    [
+      "https://mcp.example.com/mcp",
+      "-a",
+      "ampcode",
+      "-g",
+      "-y",
+      "--name",
+      "remote",
+      "--header",
+      "X-Team: one",
+    ],
+    projectDir,
+    homeDir,
+    env,
+  );
+  if (install.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${install.stdout}\nSTDERR:\n${install.stderr}`,
+    );
+  }
+  assert.doesNotMatch(install.stdout + install.stderr, /amp mcp approve/);
+  assert.deepStrictEqual(JSON.parse(readFileSync(settingsPath, "utf-8")), {
+    "amp.notifications.enabled": false,
+    "amp.mcpServers": {
+      remote: {
+        url: "https://mcp.example.com/mcp",
+        headers: { "X-Team": "one" },
+      },
+    },
+  });
+
+  const remove = runCli(
+    ["remove", "remote", "-a", "amp", "-g", "-y"],
+    projectDir,
+    homeDir,
+    env,
+  );
+  assert.strictEqual(remove.status, 0, `${remove.stdout}\n${remove.stderr}`);
+  assert.deepStrictEqual(JSON.parse(readFileSync(settingsPath, "utf-8")), {
+    "amp.notifications.enabled": false,
+    "amp.mcpServers": {},
+  });
+});
+
+test("E2E CLI: an Amp project install says how to approve the server", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  mkdirSync(join(projectDir, ".amp"));
+
+  const result = runCli(
+    ["https://mcp.example.com/mcp", "-a", "amp", "-y", "--name", "remote"],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout + result.stderr, /amp mcp approve remote/);
+  assert.ok(
+    JSON.parse(
+      readFileSync(join(projectDir, ".amp", "settings.json"), "utf-8"),
+    )["amp.mcpServers"].remote,
+  );
+});
+
+test("E2E CLI: the Amp approval hint quotes a server name with shell characters", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  mkdirSync(join(projectDir, ".amp"));
+
+  const result = runCli(
+    [
+      "https://mcp.example.com/mcp",
+      "-a",
+      "amp",
+      "-y",
+      "--name",
+      "deals & coupons's",
+    ],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.ok(
+    (result.stdout + result.stderr).includes(
+      "amp mcp approve 'deals & coupons'\\''s'",
+    ),
+    result.stdout + result.stderr,
+  );
+});
+
+test("E2E CLI: sync copies an Amp server to Cursor", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+  mkdirSync(join(projectDir, ".cursor"));
+  writeFileSync(
+    join(projectDir, ".cursor", "mcp.json"),
+    JSON.stringify({ mcpServers: {} }),
+  );
+  mkdirSync(join(projectDir, ".amp"));
+  writeFileSync(
+    join(projectDir, ".amp", "settings.json"),
+    JSON.stringify({
+      "amp.mcpServers": { neon: { url: "https://mcp.neon.tech/mcp" } },
+    }),
+  );
+
+  const result = runCli(["sync", "-y"], projectDir, homeDir);
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const cursor = JSON.parse(
+    readFileSync(join(projectDir, ".cursor", "mcp.json"), "utf-8"),
+  );
+  assert.strictEqual(cursor.mcpServers.neon.url, "https://mcp.neon.tech/mcp");
+
+  const again = runCli(["sync", "-y"], projectDir, homeDir);
+  assert.strictEqual(again.status, 0, `${again.stdout}\n${again.stderr}`);
+  assert.match(`${again.stdout}\n${again.stderr}`, /already in sync/i);
+});
+
 test("E2E CLI: Mastra alias installs into .mastracode/mcp.json", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();

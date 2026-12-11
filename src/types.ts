@@ -1,6 +1,7 @@
 import type { OptionalField } from "./schema.js";
 
 export type AgentType =
+  | "amp"
   | "antigravity"
   | "cline"
   | "cline-cli"
@@ -8,6 +9,7 @@ export type AgentType =
   | "claude-desktop"
   | "codex"
   | "cursor"
+  | "devin"
   | "factory-droid"
   | "fx"
   | "gemini-cli"
@@ -29,6 +31,7 @@ export type AgentType =
   | "zed";
 
 export const agentAliases: Record<string, AgentType> = {
+  ampcode: "amp",
   "cline-vscode": "cline",
   codeium: "windsurf",
   cascade: "windsurf",
@@ -60,7 +63,10 @@ export interface AgentConfig {
   localConfigPath?: string;
   /** Paths to check for project-level detection (relative to cwd) */
   projectDetectPaths: string[];
-  /** Key in config file where MCP servers are stored (supports dot notation) */
+  /**
+   * Key in config file where MCP servers are stored. Dots separate nested
+   * keys; `\.` is a dot inside one key (Amp's `amp\.mcpServers`).
+   */
   configKey: string;
   /** Optional key for project-level config when different from global configKey */
   localConfigKey?: string;
