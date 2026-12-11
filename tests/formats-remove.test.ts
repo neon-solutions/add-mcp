@@ -332,6 +332,50 @@ test("writeConfig - YAML fills an empty server map written on the next line", ()
   }
 });
 
+test("writeConfig - YAML refuses an empty server map with an anchor or tag", () => {
+  for (const source of [
+    "mcp_servers:\n  &x {}\nother: *x\n",
+    "mcp_servers:\n  &x\n  {}\nother: *x\n",
+    "mcp_servers: &x {}\nother: *x\n",
+    "mcp_servers:\n  !!map {}\n",
+  ]) {
+    const filePath = join(createTempDir(), "config.yaml");
+    writeFileSync(filePath, source);
+    assert.throws(
+      () => addRemote("yaml")(filePath),
+      /mcp_servers in .* uses a YAML anchor or tag, which add-mcp does not edit/,
+    );
+    assert.strictEqual(readFileSync(filePath, "utf-8"), source);
+  }
+});
+
+test("writeConfig and removeServerFromConfig - YAML 1.1 prefer a quoted key over an unquoted boolean one", () => {
+  const unquoted = "  on:\n    url: https://true.example/mcp\n";
+  const quoted = '  "on":\n    url: https://old.example/mcp\n';
+  const replaced = '  "on":\n    url: https://mcp.example.com/mcp\n';
+  for (const [source, installed] of [
+    [
+      `mcp_servers:\n${unquoted}${quoted}`,
+      `mcp_servers:\n${unquoted}${replaced}`,
+    ],
+    [
+      `mcp_servers:\n${quoted}${unquoted}`,
+      `mcp_servers:\n${replaced}${unquoted}`,
+    ],
+  ] as const) {
+    assert.strictEqual(
+      yamlEdit(source, addRemote("yaml-1.1", "on")),
+      installed,
+    );
+    assert.strictEqual(
+      yamlEdit(source, (filePath) =>
+        removeServerFromConfig(filePath, "yaml-1.1", "mcp_servers", "on"),
+      ),
+      `mcp_servers:\n${unquoted}`,
+    );
+  }
+});
+
 test("writeConfig and removeServerFromConfig - YAML 1.1 match unquoted boolean keys", () => {
   for (const key of ["on", "yes", "no", "off"]) {
     const source = `mcp_servers:\n  ${key}:\n    url: https://old.example.com/mcp\n  keep:\n    url: https://keep.example.com/mcp\n`;

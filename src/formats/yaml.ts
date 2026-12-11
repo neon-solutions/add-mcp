@@ -177,13 +177,17 @@ function getServersNode(
 }
 
 /**
- * A YAML 1.1 parser reads an unquoted `on:` key as `true`, so a server name
- * matches the key as written and as read (what `list` reports).
+ * The server entry named `name`. A YAML 1.1 parser reads an unquoted `on:` key
+ * as `true`, so a key read as the name (`"on":`, or `on:` for `true`, what
+ * `list` reports) wins, and a key only written as the name (`on:`) matches
+ * when no key reads as it.
  */
-function keyMatches(pair: Pair, name: string): boolean {
+function findServer(servers: YAMLMap, name: string): Pair | undefined {
   return (
-    isScalar(pair.key) &&
-    (pair.key.source === name || String(pair.key.value) === name)
+    servers.items.find(
+      (pair) => isScalar(pair.key) && String(pair.key.value) === name,
+    ) ??
+    servers.items.find((pair) => isScalar(pair.key) && pair.key.source === name)
   );
 }
 
@@ -200,9 +204,8 @@ function serversWithout(
     return {};
   }
   const rest = new YAMLMap(doc.schema);
-  rest.items = servers.items.filter(
-    (pair) => !names.some((name) => keyMatches(pair, name)),
-  );
+  const dropped = names.map((name) => findServer(servers, name));
+  rest.items = servers.items.filter((pair) => !dropped.includes(pair));
   return { ...(toJSValue(filePath, () => rest.toJS(doc)) as object) };
 }
 
@@ -258,6 +261,7 @@ function withTrailingNewline(source: string, eol: string): string {
 function serversKeyLine(
   doc: Document,
   source: string,
+  filePath: string,
   configKey: string,
 ): { start: number; end: number; indent: number; line: string } {
   const keyPath = configKey.split(".");
@@ -287,6 +291,13 @@ function serversKeyLine(
     (isScalar(value) && value.value === null);
   if (!empty || !value.range || value.range[0] === value.range[1]) {
     return { start, end: keyEnd, indent, line };
+  }
+  // Replacing `{}` or `~` would drop its anchor or tag (`&x {}`) or, kept, let
+  // an alias of the anchor read the new servers too.
+  if (value.anchor || value.tag) {
+    throw new Error(
+      `${configKey} in ${filePath} uses a YAML anchor or tag, which add-mcp does not edit. Change it by hand.`,
+    );
   }
   const [valueStart, valueEnd] = value.range;
   if (valueStart < keyEnd) {
@@ -340,7 +351,7 @@ function upsertServer(
   }
 
   if (servers === null || servers.items.length === 0) {
-    const key = serversKeyLine(doc, source, configKey);
+    const key = serversKeyLine(doc, source, filePath, configKey);
     return (
       source.slice(0, key.start) +
       key.line +
@@ -351,9 +362,9 @@ function upsertServer(
 
   const first = servers.items[0]!.key as { range: [number, number, number] };
   const indent = first.range[0] - lineStart(source, first.range[0]);
-  const unit = indent - serversKeyLine(doc, source, configKey).indent;
+  const unit = indent - serversKeyLine(doc, source, filePath, configKey).indent;
   const snippet = render({ [name]: entry }, version, eol, indent, unit);
-  const existing = servers.items.find((pair) => keyMatches(pair, name));
+  const existing = findServer(servers, name);
   if (existing) {
     const [start, end] = pairSpan(source, existing);
     return source.slice(0, start) + snippet + source.slice(end);
@@ -415,7 +426,7 @@ export function removeYamlConfigKey(
   const source = readFileSync(filePath, "utf-8");
   const doc = parseSource(source, filePath, version);
   const servers = getServersNode(doc, filePath, configKey);
-  const pair = servers?.items.find((item) => keyMatches(item, serverName));
+  const pair = servers && findServer(servers, serverName);
   if (!servers || !pair) {
     return;
   }
@@ -423,7 +434,7 @@ export function removeYamlConfigKey(
   const [start, end] = pairSpan(source, pair);
   let updated = source.slice(0, start) + source.slice(end);
   if (servers.items.length === 1) {
-    const key = serversKeyLine(doc, source, configKey);
+    const key = serversKeyLine(doc, source, filePath, configKey);
     const rest = source.slice(key.end, start) + source.slice(end);
     const commentsEnd = indentedCommentsEnd(rest, key.indent);
     const eol = lineEnding(source);
