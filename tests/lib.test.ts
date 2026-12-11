@@ -28,6 +28,7 @@ import {
   getAgentTypes,
   type McpServerConfig,
 } from "../src/lib.js";
+import { agents } from "../src/agents.js";
 import { invalidBearerTokenEnvMessage } from "../src/schema.js";
 
 const remote = (url: string): McpServerConfig => ({ type: "http", url });
@@ -1427,6 +1428,197 @@ await test("opencode upsert and list refuse truncated JSONC and leave the file",
   assert.ok(opencode.error?.includes(path));
   assert.deepStrictEqual(opencode.servers, []);
   assert.strictEqual(readFileSync(path, "utf-8"), truncated);
+});
+
+await test("claude-code global upsert is listed without ~/.claude/", async () => {
+  const home = process.env.HOME!;
+  rmSync(join(home, ".claude"), { recursive: true, force: true });
+  rmSync(join(home, ".claude.json"), { force: true });
+
+  const result = upsertServer(
+    "claude-code",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: false },
+  );
+  assert.strictEqual(result.success, true);
+  assert.strictEqual(result.path, join(home, ".claude.json"));
+  assert.strictEqual(existsSync(join(home, ".claude")), false);
+
+  const [claude] = await listInstalledServers({
+    global: true,
+    agents: ["claude-code"],
+  });
+  assert.ok(claude);
+  assert.strictEqual(claude.detected, true);
+  assert.deepStrictEqual(
+    claude.servers.map((s) => [s.serverName, s.identity]),
+    [["neon", "https://mcp.neon.tech/mcp"]],
+  );
+  rmSync(join(home, ".claude.json"), { force: true });
+});
+
+const gooseWithBuiltins = `extensions:
+  developer:
+    enabled: true
+    type: builtin
+    name: developer
+    timeout: 300
+    bundled: true
+  memory:
+    enabled: true
+    type: builtin
+    name: memory
+  todo:
+    enabled: true
+    type: platform
+    name: todo
+  ui:
+    type: frontend
+    name: ui
+    tools: []
+  neon:
+    enabled: true
+    type: streamable_http
+    name: neon
+    uri: https://mcp.neon.tech/mcp
+    timeout: 300
+`;
+
+function writeGooseConfig(content: string): string {
+  const path = agents.goose.configPath;
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, content);
+  return path;
+}
+
+await test("goose list skips builtin, platform, and frontend extensions", async () => {
+  const path = writeGooseConfig(gooseWithBuiltins);
+  const [goose] = await listInstalledServers({
+    global: true,
+    agents: ["goose"],
+  });
+  assert.ok(goose);
+  assert.strictEqual(goose.detected, true);
+  assert.deepStrictEqual(
+    goose.servers.map((s) => [s.serverName, s.identity]),
+    [["neon", "https://mcp.neon.tech/mcp"]],
+  );
+  rmSync(path, { force: true });
+});
+
+await test("goose removeServer leaves builtin extensions and removes MCP servers", () => {
+  const path = writeGooseConfig(gooseWithBuiltins);
+  for (const name of ["developer", "memory", "todo", "ui"]) {
+    const result = removeServer("goose", name);
+    assert.deepStrictEqual(result, { success: true, path, removed: false });
+  }
+  assert.strictEqual(readFileSync(path, "utf-8"), gooseWithBuiltins);
+
+  const removed = removeServer("goose", "neon");
+  assert.strictEqual(removed.removed, true);
+  const after = readFileSync(path, "utf-8");
+  assert.ok(after.includes("developer:"));
+  assert.ok(!after.includes("neon:"));
+  rmSync(path, { force: true });
+});
+
+await test("goose upsertServer refuses to overwrite a builtin extension", () => {
+  const path = writeGooseConfig(gooseWithBuiltins);
+  const result = upsertServer("goose", "memory", pkg("memory-mcp"));
+  assert.strictEqual(result.success, false);
+  assert.ok(result.error?.includes('built-in extension named "memory"'));
+  assert.strictEqual(readFileSync(path, "utf-8"), gooseWithBuiltins);
+
+  const updated = upsertServer(
+    "goose",
+    "neon",
+    remote("https://mcp.neon.tech/mcp/v2"),
+  );
+  assert.strictEqual(updated.success, true);
+  assert.ok(readFileSync(path, "utf-8").includes("mcp/v2"));
+  rmSync(path, { force: true });
+});
+
+await test("a type field of builtin is still listed for agents other than Goose", async () => {
+  const dir = createTempDir();
+  mkdirSync(join(dir, ".cursor"));
+  writeFileSync(
+    join(dir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: { x: { type: "builtin", url: "https://x.example.com" } },
+    }),
+  );
+  const [cursor] = await listInstalledServers({ agents: ["cursor"], cwd: dir });
+  assert.deepStrictEqual(
+    cursor?.servers.map((s) => s.serverName),
+    ["x"],
+  );
+});
+
+for (const [label, content] of [
+  ["non-object JSON", '["keep-me"]\n'],
+  ["malformed JSON", '{ "permissions": '],
+  ["non-object permissions", '{ "permissions": ["keep-me"] }\n'],
+  [
+    "non-array permissions.allow",
+    '{ "permissions": { "allow": "Bash(ls)" } }\n',
+  ],
+] as const) {
+  await test(`claude-code auto-approve refuses ${label} settings and writes nothing`, () => {
+    const dir = createTempDir();
+    const settingsPath = join(dir, ".claude", "settings.local.json");
+    mkdirSync(join(dir, ".claude"));
+    writeFileSync(settingsPath, content);
+
+    const result = upsertServer(
+      "claude-code",
+      "neon",
+      { ...remote("https://mcp.neon.tech/mcp"), autoApproveTools: [] },
+      { local: true, cwd: dir },
+    );
+    assert.strictEqual(result.success, false);
+    assert.strictEqual(result.path, settingsPath);
+    assert.ok(result.error?.includes(settingsPath));
+    assert.strictEqual(readFileSync(settingsPath, "utf-8"), content);
+    assert.strictEqual(existsSync(join(dir, ".mcp.json")), false);
+  });
+}
+
+await test("claude-code auto-approve with bad settings leaves an existing .mcp.json", () => {
+  const dir = createTempDir();
+  mkdirSync(join(dir, ".claude"));
+  writeFileSync(join(dir, ".claude", "settings.local.json"), "[]");
+  const mcpJson = `${JSON.stringify({ mcpServers: { keep: { url: "https://keep.example.com" } } }, null, 2)}\n`;
+  writeFileSync(join(dir, ".mcp.json"), mcpJson);
+
+  const result = upsertServer(
+    "claude-code",
+    "neon",
+    { ...remote("https://mcp.neon.tech/mcp"), autoApproveTools: ["run_sql"] },
+    { local: true, cwd: dir },
+  );
+  assert.strictEqual(result.success, false);
+  assert.strictEqual(readFileSync(join(dir, ".mcp.json"), "utf-8"), mcpJson);
+});
+
+await test("claude-code global auto-approve with bad settings leaves ~/.claude.json unwritten", () => {
+  const home = process.env.HOME!;
+  rmSync(join(home, ".claude.json"), { force: true });
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  const settingsPath = join(home, ".claude", "settings.json");
+  writeFileSync(settingsPath, '"keep-me"');
+
+  const result = upsertServer(
+    "claude-code",
+    "neon",
+    { ...remote("https://mcp.neon.tech/mcp"), autoApproveTools: [] },
+    { local: false },
+  );
+  assert.strictEqual(result.success, false);
+  assert.strictEqual(readFileSync(settingsPath, "utf-8"), '"keep-me"');
+  assert.strictEqual(existsSync(join(home, ".claude.json")), false);
+  rmSync(join(home, ".claude"), { recursive: true, force: true });
 });
 
 cleanup();

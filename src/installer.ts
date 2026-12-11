@@ -14,10 +14,16 @@ import type {
   ParsedSource,
   TransportType,
 } from "./types.js";
-import { agents, githubCopilotCliProjectConfigKey } from "./agents.js";
 import {
+  agents,
+  githubCopilotCliProjectConfigKey,
+  isMcpServerEntry,
+} from "./agents.js";
+import {
+  readConfig,
   writeConfig,
   buildConfigWithKey,
+  getNestedValue,
   rewriteJsoncAsJson,
 } from "./formats/index.js";
 import { looksLikePath } from "./source-parser.js";
@@ -184,10 +190,21 @@ function readJsonObject(filePath: string): Record<string, unknown> {
   if (!existsSync(filePath)) {
     return {};
   }
-  const parsed = JSON.parse(readFileSync(filePath, "utf-8")) as unknown;
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-    ? (parsed as Record<string, unknown>)
-    : {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(filePath, "utf-8"));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Invalid JSON in ${filePath}: ${reason}`);
+  }
+  if (!isJsonObject(parsed)) {
+    throw new Error(`${filePath} must contain a JSON object`);
+  }
+  return parsed;
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 function writeJsonObject(
@@ -241,43 +258,47 @@ function getClaudeCodeSettingsPath(options: InstallOptions = {}): string {
     : join(home, ".claude", "settings.json");
 }
 
-interface ClaudeApprovalResult {
-  success: boolean;
-  path: string;
-  error?: string;
-}
-
-function installClaudeCodeAutoApproval(
+/**
+ * Build the Claude Code settings with the auto-approval rules added, without
+ * writing them. Throws when the existing settings can't be merged safely, so
+ * the caller can refuse before touching the MCP config.
+ */
+function buildClaudeCodeAutoApprovalSettings(
+  settingsPath: string,
   serverName: string,
   tools: string[],
-  options: InstallOptions = {},
-): ClaudeApprovalResult {
-  const settingsPath = getClaudeCodeSettingsPath(options);
-
-  try {
-    const settings = readJsonObject(settingsPath);
-    const permissions =
-      settings.permissions &&
-      typeof settings.permissions === "object" &&
-      !Array.isArray(settings.permissions)
-        ? (settings.permissions as Record<string, unknown>)
-        : {};
-
-    permissions.allow = addUniqueStrings(
-      permissions.allow,
-      claudeAutoApproveRules(serverName, tools),
-    );
-    settings.permissions = permissions;
-    writeJsonObject(settingsPath, settings);
-
-    return { success: true, path: settingsPath };
-  } catch (error) {
-    return {
-      success: false,
-      path: settingsPath,
-      error: error instanceof Error ? error.message : "Unknown error",
-    };
+): Record<string, unknown> {
+  const settings = readJsonObject(settingsPath);
+  const permissions = settings.permissions ?? {};
+  if (!isJsonObject(permissions)) {
+    throw new Error(`${settingsPath}: "permissions" must be a JSON object`);
   }
+  if (permissions.allow !== undefined && !Array.isArray(permissions.allow)) {
+    throw new Error(`${settingsPath}: "permissions.allow" must be an array`);
+  }
+
+  permissions.allow = addUniqueStrings(
+    permissions.allow,
+    claudeAutoApproveRules(serverName, tools),
+  );
+  settings.permissions = permissions;
+  return settings;
+}
+
+function gooseNonMcpExtensionError(
+  configPath: string,
+  configKey: string,
+  serverName: string,
+): string | null {
+  const existing = getNestedValue(
+    readConfig(configPath, agents.goose.format),
+    configKey,
+  );
+  const entry = isJsonObject(existing) ? existing[serverName] : undefined;
+  if (entry === undefined || isMcpServerEntry("goose", entry)) {
+    return null;
+  }
+  return `Goose already has a built-in extension named "${serverName}". Choose a different server name with --name.`;
 }
 
 export function updateGitignoreWithPaths(
@@ -477,6 +498,43 @@ export function installServerForAgent(
       }
     }
 
+    if (agentType === "goose") {
+      const gooseError = gooseNonMcpExtensionError(
+        configPath,
+        configKey,
+        serverName,
+      );
+      if (gooseError) {
+        return { success: false, path: configPath, error: gooseError };
+      }
+    }
+
+    // Claude Code expresses auto-approval as permission rules in a separate
+    // settings file. Read and validate it before writing the MCP config so a
+    // settings file we can't merge leaves both files unchanged.
+    let claudeSettings:
+      | { path: string; settings: Record<string, unknown> }
+      | undefined;
+    if (agentType === "claude-code" && gatedConfig.autoApproveTools) {
+      const settingsPath = getClaudeCodeSettingsPath(options);
+      try {
+        claudeSettings = {
+          path: settingsPath,
+          settings: buildClaudeCodeAutoApprovalSettings(
+            settingsPath,
+            serverName,
+            gatedConfig.autoApproveTools,
+          ),
+        };
+      } catch (error) {
+        return {
+          success: false,
+          path: settingsPath,
+          error: error instanceof Error ? error.message : "Unknown error",
+        };
+      }
+    }
+
     const dir = dirname(configPath);
     const createdFile = !existsSync(configPath);
     if (!existsSync(dir)) {
@@ -508,24 +566,10 @@ export function installServerForAgent(
       chmodSync(configPath, 0o600);
     }
 
-    // Claude Code expresses auto-approval as permission rules in a separate
-    // settings file rather than inside the MCP server entry, so apply it as a
-    // side-effect once the (clean) server config is written.
     const extraPaths: string[] = [];
-    if (agentType === "claude-code" && gatedConfig.autoApproveTools) {
-      const approval = installClaudeCodeAutoApproval(
-        serverName,
-        gatedConfig.autoApproveTools,
-        options,
-      );
-      if (!approval.success) {
-        return {
-          success: false,
-          path: approval.path,
-          error: approval.error,
-        };
-      }
-      extraPaths.push(approval.path);
+    if (claudeSettings) {
+      writeJsonObject(claudeSettings.path, claudeSettings.settings);
+      extraPaths.push(claudeSettings.path);
     }
 
     return {
