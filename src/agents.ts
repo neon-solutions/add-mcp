@@ -1181,6 +1181,32 @@ function resolveKiloCodeConfigPath(
   return join(baseDir, "kilo.json");
 }
 
+// Goose keeps its own extensions in the same `extensions` map as MCP servers,
+// tagged by `type`. `builtin` and `platform` run inside Goose and `frontend`
+// tools are provided by the UI, so they are not MCP servers add-mcp manages.
+// https://github.com/block/goose/blob/bcf21779dd7cfaa0ad5bee9c882d8de95044bd2f/crates/goose/src/agents/extension_config.rs
+// https://github.com/block/goose/blob/v1.9.0/crates/goose/src/agents/extension.rs
+const GOOSE_NON_MCP_EXTENSION_TYPES = new Set([
+  "builtin",
+  "platform",
+  "frontend",
+]);
+
+/**
+ * False for entries in an agent's server map that are not MCP servers, so
+ * list, sync, and remove leave them alone.
+ */
+export function isMcpServerEntry(
+  agentType: AgentType,
+  entry: unknown,
+): boolean {
+  if (agentType !== "goose" || !entry || typeof entry !== "object") {
+    return true;
+  }
+  const type = (entry as Record<string, unknown>).type;
+  return !(typeof type === "string" && GOOSE_NON_MCP_EXTENSION_TYPES.has(type));
+}
+
 export const agents: Record<AgentType, AgentConfig> = {
   amp: {
     name: "amp",
@@ -1255,7 +1281,11 @@ export const agents: Record<AgentType, AgentConfig> = {
     supportedTransports: ["stdio", "http", "sse"],
     supportedFields: ["timeout", "autoApprove"],
     detectGlobalInstall: async () => {
-      return existsSync(join(home, ".claude"));
+      // A global install writes ~/.claude.json without creating ~/.claude/.
+      return (
+        existsSync(join(home, ".claude")) ||
+        existsSync(join(home, ".claude.json"))
+      );
     },
     transformConfig: transformStandardConfig,
   },
