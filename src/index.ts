@@ -2127,6 +2127,12 @@ async function main(target: string | undefined, options: Options) {
     );
   }
 
+  if (results.get("amp")?.success && localAgents.includes("amp")) {
+    p.log.info(
+      `Amp starts project servers only after approval: run ${chalk.cyan(`amp mcp approve ${shellQuote(serverName)}`)} or accept Amp's prompt.`,
+    );
+  }
+
   if (options.gitignore && localAgents.length === 0) {
     p.log.warn(
       "--gitignore is only supported for project-scoped installations; ignoring.",
@@ -2159,4 +2165,11 @@ async function main(target: string | undefined, options: Options) {
     return;
   }
   p.outro(chalk.yellow("Installed with errors"));
+}
+
+/** Server names from `find` are registry titles, so a printed command may need quoting. */
+function shellQuote(value: string): string {
+  return /^[A-Za-z0-9._@/-]+$/.test(value)
+    ? value
+    : `'${value.replaceAll("'", "'\\''")}'`;
 }
