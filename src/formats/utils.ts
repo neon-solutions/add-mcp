@@ -85,7 +85,7 @@ export function isBareServerMap(obj: unknown): boolean {
   return values.length > 0 && values.every(looksLikeServerEntry);
 }
 
-/** Splits a config key on dots. `\.` is a dot inside one key, as in Amp's `amp\.mcpServers`. */
+/** `\.` is a dot inside one key, as in Amp's `amp\.mcpServers`. */
 export function configKeyPath(configKey: string): string[] {
   if (configKey === ROOT_CONFIG_KEY) {
     return [];
