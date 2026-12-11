@@ -179,19 +179,22 @@ function resolve(h: History): Plan {
   };
 }
 
-type OpenCodeEntry =
-  | { readonly type: "remote"; readonly url: string }
-  | { readonly type: "local"; readonly command: ReadonlyArray<string> };
+type OpenCodeEntry = Record<string, unknown>;
 
-function stepToOpenCodeEntry(step: Step): OpenCodeEntry {
-  return step.remote
+function stepToOpenCodeEntry(step: Step, layout: Layout): OpenCodeEntry {
+  const base: OpenCodeEntry = step.remote
     ? {
         type: "remote",
         url: step.target.startsWith("http")
           ? step.target
           : "https://mcp.neon.tech/mcp",
       }
-    : { type: "local", command: ["npx", "-y", "@neon/mcp"] };
+    : {
+        type: "local",
+        command: ["npx", "-y", "@neon/mcp"],
+        environment: {},
+      };
+  return layout === "v1" ? { ...base, enabled: true } : base;
 }
 
 function model(plan: Plan) {
@@ -209,7 +212,7 @@ function model(plan: Plan) {
   return {
     steps: plan.steps.map((step) => {
       if (step.kind === "upsert") {
-        entries.set(step.name, stepToOpenCodeEntry(step));
+        entries.set(step.name, stepToOpenCodeEntry(step, plan.expectedLayout));
         fileExists = true;
       } else {
         entries.delete(step.name);
@@ -281,15 +284,7 @@ interface StepObs {
 function normalizeListedEntry(
   rawConfig: Record<string, unknown>,
 ): OpenCodeEntry {
-  if (rawConfig.type === "remote") {
-    return { type: "remote", url: String(rawConfig.url ?? "") };
-  }
-  return {
-    type: "local",
-    command: Array.isArray(rawConfig.command)
-      ? rawConfig.command.map(String)
-      : [],
-  };
+  return JSON.parse(JSON.stringify(rawConfig)) as OpenCodeEntry;
 }
 
 async function driver(
@@ -718,6 +713,30 @@ oracleProperty({
                               url: "https://wrong.example/mcp",
                             },
                           ] as const)
+                        : ([name, entry] as const),
+                  ),
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "V2 entry unexpectedly contains legacy enabled field",
+      law: "O2 OpenCode list matches installed servers",
+      history: {
+        constructed: "V2 layout with JSONC comment, upsert and remove",
+      },
+      corrupt: (trace) =>
+        trace.map((o, idx) =>
+          idx === 0
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as StepObs),
+                  listedEntries: (o.value as StepObs).listedEntries.map(
+                    ([name, entry]) =>
+                      name === "neon"
+                        ? ([name, { ...entry, enabled: true }] as const)
                         : ([name, entry] as const),
                   ),
                 },
