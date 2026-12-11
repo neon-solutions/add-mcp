@@ -60,9 +60,9 @@ function cleanup() {
 // Agent Configuration Tests
 // ============================================
 
-test("getAgentTypes returns all 27 agents", () => {
+test("getAgentTypes returns all 28 agents", () => {
   const types = getAgentTypes();
-  assert.strictEqual(types.length, 27);
+  assert.strictEqual(types.length, 28);
   assert.ok(types.includes("amp"));
   assert.ok(types.includes("antigravity"));
   assert.ok(types.includes("cline"));
@@ -85,6 +85,7 @@ test("getAgentTypes returns all 27 agents", () => {
   assert.ok(types.includes("kiro-cli"));
   assert.ok(types.includes("mastracode"));
   assert.ok(types.includes("mcporter"));
+  assert.ok(types.includes("openclaw"));
   assert.ok(types.includes("opencode"));
   assert.ok(types.includes("pi"));
   assert.ok(types.includes("vscode"));
@@ -151,6 +152,7 @@ test("supportedFields reflects per-client capabilities", () => {
   assert.deepStrictEqual(agents["kimi-code"].supportedFields, ["timeout"]);
   assert.deepStrictEqual(agents["kiro-cli"].supportedFields, ["timeout"]);
   assert.deepStrictEqual(agents.mastracode.supportedFields, ["scopes"]);
+  assert.deepStrictEqual(agents.openclaw.supportedFields, ["timeout"]);
   assert.deepStrictEqual(agents.pi.supportedFields, ["timeout"]);
   // Clients with no extra field support declare an empty list.
   assert.deepStrictEqual(agents.vscode.supportedFields, []);
@@ -193,6 +195,7 @@ test("supportsProjectConfig - returns false for global-only agents", () => {
   assert.strictEqual(supportsProjectConfig("windsurf"), false);
   assert.strictEqual(supportsProjectConfig("fx"), false);
   assert.strictEqual(supportsProjectConfig("hermes"), false);
+  assert.strictEqual(supportsProjectConfig("openclaw"), false);
 });
 
 test("getProjectCapableAgents returns 19 agents", () => {
@@ -219,9 +222,10 @@ test("getProjectCapableAgents returns 19 agents", () => {
   assert.ok(projectAgents.includes("zed"));
 });
 
-test("getGlobalOnlyAgents returns 8 agents", () => {
+test("getGlobalOnlyAgents returns 9 agents", () => {
   const globalAgents = getGlobalOnlyAgents();
-  assert.strictEqual(globalAgents.length, 8);
+  assert.strictEqual(globalAgents.length, 9);
+  assert.ok(globalAgents.includes("openclaw"));
   assert.ok(globalAgents.includes("hermes"));
   assert.ok(globalAgents.includes("antigravity"));
   assert.ok(globalAgents.includes("cline"));
@@ -628,6 +632,7 @@ test("isTransportSupported - most agents support http", () => {
     "kiro-cli",
     "mastracode",
     "mcporter",
+    "openclaw",
     "opencode",
     "pi",
     "vscode",
@@ -667,6 +672,7 @@ test("isTransportSupported - most agents support sse", () => {
     "kiro-cli",
     "mastracode",
     "mcporter",
+    "openclaw",
     "opencode",
     "pi",
     "vscode",

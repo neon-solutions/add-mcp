@@ -2,7 +2,7 @@
 
 Add MCP servers to your favorite coding agents with a single command.
 
-Supports **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **VS Code**, **Grok Build** and [21 more](#supported-agents).
+Supports **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **VS Code**, **Grok Build** and [22 more](#supported-agents).
 
 Docs and registry: [add-mcp.com](https://add-mcp.com)
 
@@ -74,6 +74,7 @@ MCP servers can be installed to any of these agents:
 | Kiro CLI               | `kiro-cli`           | `.kiro/settings/mcp.json`                                                     | `~/.kiro/settings/mcp.json` (shared with the Kiro IDE)                                                          |
 | Mastra Code            | `mastracode`         | `.mastracode/mcp.json`                                                        | `~/.mastracode/mcp.json`                                                                                        |
 | MCPorter               | `mcporter`           | `config/mcporter.json`                                                        | `~/.mcporter/mcporter.json` (or existing `~/.mcporter/mcporter.jsonc`)                                          |
+| OpenClaw               | `openclaw`           | -                                                                             | `~/.openclaw/openclaw.json` (or `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`)               |
 | OpenCode               | `opencode`           | `opencode.jsonc` (or existing `opencode.json` / `.opencode/` config)          | `~/.config/opencode/opencode.jsonc` (or existing `opencode.json`)                                               |
 | Pi                     | `pi`                 | `.pi/mcp.json`                                                                | `$PI_CODING_AGENT_DIR/mcp.json` (defaults to `~/.pi/agent/mcp.json`)                                            |
 | VS Code                | `vscode`             | `.vscode/mcp.json`                                                            | `~/Library/Application Support/Code/User/mcp.json`                                                              |
@@ -97,6 +98,8 @@ Junie CLI and the Junie JetBrains IDE plugin read the same `mcp.json`. The IDE p
 Hermes Agent keeps MCP servers under `mcp_servers` in the same `config.yaml` as its other settings; add-mcp edits only that entry and keeps the file's comments. Without `HERMES_HOME`, add-mcp writes to the profile selected with `hermes profile use`. A running session picks the change up after `/reload-mcp`.
 
 fx reads MCP servers only from `~/.fx/mcp.json`. A project file cannot add a server. A running session applies the change with `/mcp reload`.
+
+OpenClaw keeps MCP servers under `mcp.servers` in `openclaw.json`, next to its other settings; add-mcp edits only that entry. The file is `OPENCLAW_CONFIG_PATH` when set, else `$OPENCLAW_STATE_DIR/openclaw.json`, else `~/.openclaw-<profile>/openclaw.json` for `OPENCLAW_PROFILE` (`default` means `~/.openclaw`), else `~/.openclaw/openclaw.json`, with `OPENCLAW_HOME` in place of `~`. OpenClaw parses JSON5. add-mcp edits files with comments and trailing commas, and refuses JSON5-only syntax such as unquoted keys or single quotes, leaving the file unchanged. In a config split with `$include`, add-mcp edits only the main file. A running Gateway applies `mcp` changes without a restart unless `gateway.reload.mode` is `off`.
 
 OpenCode keeps the shape already in the file: `mcp.<name>` on a V1 or empty config, `mcp.servers.<name>` when that native map is already there. In a mixed file, a native entry wins over a legacy entry with the same name. Adding a new name to a mixed file still writes V1; renaming a server keeps it in the map it already uses.
 
@@ -232,12 +235,12 @@ Not every MCP client understands every field. `add-mcp` keeps one canonical
 server config and each agent declares which optional fields it supports, mapping
 them into that client's native shape:
 
-| Field              | Flag                                | Supported by                                                                                         | Mapped to                                                                                                                                             |
-| ------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Timeout            | `--timeout`                         | Claude Code, Factory Droid, Gemini CLI, Grok Build, Hermes Agent, Kilo Code, Kimi Code, Kiro CLI, Pi | `timeout` (milliseconds); Grok Build `tool_timeout_sec` (seconds), Hermes Agent `timeout` (seconds), Kimi Code `toolTimeoutMs`, Pi `requestTimeoutMs` |
-| OAuth scopes       | `--scopes`                          | Cursor, Devin, Gemini CLI, Mastra Code                                                               | Cursor `auth.scopes`, Devin `oauthScopes`, Gemini and Mastra Code `oauth.scopes`                                                                      |
-| Bearer token env   | `--bearer-token-env`                | fx                                                                                                   | `bearer_token_env`                                                                                                                                    |
-| Tool auto-approval | `--auto-approve` / `--approve-tool` | Codex, Claude Code                                                                                   | Codex approval modes; Claude Code permission allow rules                                                                                              |
+| Field              | Flag                                | Supported by                                                                                                   | Mapped to                                                                                                                                                          |
+| ------------------ | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Timeout            | `--timeout`                         | Claude Code, Factory Droid, Gemini CLI, Grok Build, Hermes Agent, Kilo Code, Kimi Code, Kiro CLI, OpenClaw, Pi | `timeout` (milliseconds); Grok Build `tool_timeout_sec` (seconds), Hermes Agent `timeout` (seconds), Kimi Code `toolTimeoutMs`, OpenClaw and Pi `requestTimeoutMs` |
+| OAuth scopes       | `--scopes`                          | Cursor, Devin, Gemini CLI, Mastra Code                                                                         | Cursor `auth.scopes`, Devin `oauthScopes`, Gemini and Mastra Code `oauth.scopes`                                                                                   |
+| Bearer token env   | `--bearer-token-env`                | fx                                                                                                             | `bearer_token_env`                                                                                                                                                 |
+| Tool auto-approval | `--auto-approve` / `--approve-tool` | Codex, Claude Code                                                                                             | Codex approval modes; Claude Code permission allow rules                                                                                                           |
 
 When you target an agent that does not support a field, `add-mcp` drops it from
 that agent's config and prints a warning (e.g. _"request timeout is not

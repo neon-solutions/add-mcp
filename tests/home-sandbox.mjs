@@ -47,11 +47,20 @@ if (!process.env.ADD_MCP_TEST_HOME) {
     HERMES_HOME: join(home, ".hermes"),
     JUNIE_HOME: join(home, ".junie"),
     KIMI_CODE_HOME: join(home, ".kimi-code"),
+    OPENCLAW_HOME: home,
     PI_CODING_AGENT_DIR: join(home, ".pi", "agent"),
     NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${import.meta.url}`]
       .filter(Boolean)
       .join(" "),
   });
+  // Each of these points OpenClaw away from $OPENCLAW_HOME/.openclaw/openclaw.json.
+  for (const name of [
+    "OPENCLAW_CONFIG_PATH",
+    "OPENCLAW_STATE_DIR",
+    "OPENCLAW_PROFILE",
+  ]) {
+    delete process.env[name];
+  }
   process.on("exit", () => fs.rmSync(home, { recursive: true, force: true }));
 }
 

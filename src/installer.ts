@@ -478,8 +478,13 @@ export function installServerForAgent(
     }
 
     const dir = dirname(configPath);
+    const createdFile = !existsSync(configPath);
     if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
+      // OpenClaw creates each missing directory 0700.
+      mkdirSync(dir, {
+        recursive: true,
+        ...(agentType === "openclaw" && { mode: 0o700 }),
+      });
     }
 
     const config = buildConfigWithKey(configKey, serverName, transformedConfig);
@@ -494,6 +499,12 @@ export function installServerForAgent(
     // Match fx's private profile permissions because --env may contain secrets.
     if (agentType === "fx") {
       chmodSync(dirname(configPath), 0o700);
+      chmodSync(configPath, 0o600);
+    }
+
+    // OpenClaw's config path can be any file, so only a file add-mcp created
+    // gets OpenClaw's 0600.
+    if (agentType === "openclaw" && createdFile) {
       chmodSync(configPath, 0o600);
     }
 
