@@ -52,7 +52,7 @@ import {
   type AgentType,
   type McpServerConfig,
 } from "../src/lib.js";
-import { rewriteCopilotCliConfig } from "../src/installer.js";
+import { getConfigPath } from "../src/installer.js";
 
 const ALL_AGENT_TYPES = getAgentTypes();
 
@@ -72,6 +72,11 @@ const RT_STATES = {
   globalOnlyAgent: "global-only agent",
   withExtra: "with headers or env",
 } as const;
+
+const ALL_RT_STATES: ReadonlyArray<string> = [
+  ...Object.values(RT_STATES),
+  ...ALL_AGENT_TYPES.map((a) => `agent ${a}`),
+];
 
 function buildConfig(
   transport: "stdio" | "http" | "sse",
@@ -139,68 +144,38 @@ function resolveRt(h: RoundTripHistory) {
 
 type RtPlan = ReturnType<typeof resolveRt>;
 
-const RT_CONSTRUCTED: ReadonlyArray<ConstructedHistory<RoundTripHistory>> = [
-  {
-    name: "local agent http round-trip with headers",
-    enters: [RT_STATES.localAgent, RT_STATES.http, RT_STATES.withExtra],
-    build: (base) => ({
-      ...base,
-      agentType: "cursor",
-      transport: "http",
-      withExtra: true,
-    }),
-  },
-  {
-    name: "global-only agent stdio round-trip (claude-desktop)",
-    enters: [RT_STATES.globalOnlyAgent, RT_STATES.stdio],
-    build: (base) => ({
-      ...base,
-      agentType: "claude-desktop",
-      transport: "stdio",
-      withExtra: false,
-    }),
-  },
-  {
-    name: "global-only YAML agent sse round-trip (hermes)",
-    enters: [RT_STATES.globalOnlyAgent, RT_STATES.sse, RT_STATES.withExtra],
-    build: (base) => ({
-      ...base,
-      agentType: "hermes",
-      transport: "sse",
-      withExtra: true,
-    }),
-  },
-  {
-    name: "global-only YAML agent http round-trip (goose)",
-    enters: [RT_STATES.globalOnlyAgent, RT_STATES.http],
-    build: (base) => ({
-      ...base,
-      agentType: "goose",
-      transport: "http",
-      withExtra: false,
-    }),
-  },
-  {
-    name: "local TOML agent stdio round-trip (codex)",
-    enters: [RT_STATES.localAgent, RT_STATES.stdio, RT_STATES.withExtra],
-    build: (base) => ({
-      ...base,
-      agentType: "codex",
-      transport: "stdio",
-      withExtra: true,
-    }),
-  },
-  {
-    name: "local JSON agent sse round-trip (zed)",
-    enters: [RT_STATES.localAgent, RT_STATES.sse],
-    build: (base) => ({
-      ...base,
-      agentType: "zed",
-      transport: "sse",
-      withExtra: false,
-    }),
-  },
-];
+const RT_CONSTRUCTED: ReadonlyArray<ConstructedHistory<RoundTripHistory>> =
+  ALL_AGENT_TYPES.map((agentType, index) => {
+    const agent = agents[agentType];
+    const transport =
+      agent.supportedTransports[index % agent.supportedTransports.length] ??
+      "stdio";
+    const withExtra = index % 2 === 0;
+    const transportState =
+      transport === "stdio"
+        ? RT_STATES.stdio
+        : transport === "http"
+          ? RT_STATES.http
+          : RT_STATES.sse;
+    const scopeState = agent.localConfigPath
+      ? RT_STATES.localAgent
+      : RT_STATES.globalOnlyAgent;
+    return {
+      name: `${agentType} (${transport}${withExtra ? " + extra" : ""})`,
+      enters: [
+        `agent ${agentType}`,
+        transportState,
+        scopeState,
+        ...(withExtra ? [RT_STATES.withExtra] : []),
+      ],
+      build: (base) => ({
+        ...base,
+        agentType,
+        transport,
+        withExtra,
+      }),
+    };
+  });
 
 const TIMEOUT = 30_000;
 
@@ -216,7 +191,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every supported agent and every transport in its supportedTransports, upserting two servers, updating one, and removing it twice succeeds, preserves the sibling server, computes canonical identities via extractServerIdentity, and returns removed: true then removed: false.",
+      "For every supported agent and every transport in its supportedTransports, upserting two servers, updating one, and removing it twice succeeds, preserves the sibling server and extra headers/env values, computes canonical identities via extractServerIdentity, and returns removed: true then removed: false.",
     authority:
       "README.md agent table and web/content/docs/03-sdk/01-reference.mdx SDK contract across all 25 agents.",
     limits:
@@ -227,7 +202,7 @@ oracleProperty({
     runs: 30,
     fixedSeeds: [20261210],
     bases: 1,
-    states: Object.values(RT_STATES),
+    states: ALL_RT_STATES,
     measured: [],
     constructed: RT_CONSTRUCTED,
   },
@@ -250,6 +225,7 @@ oracleProperty({
     >,
   }),
   reached: (plan: RtPlan) => [
+    `agent ${plan.agentType}`,
     plan.transport === "stdio"
       ? RT_STATES.stdio
       : plan.transport === "http"
@@ -266,6 +242,12 @@ oracleProperty({
     const listOpts = plan.useLocal
       ? { agents: [plan.agentType], cwd }
       : { global: true, agents: [plan.agentType] };
+    const globalConfigPath = plan.useLocal
+      ? null
+      : getConfigPath(agents[plan.agentType], { local: false });
+    if (globalConfigPath) {
+      rmSync(globalConfigPath, { force: true });
+    }
     try {
       const upA = upsertServer(
         plan.agentType,
@@ -300,18 +282,32 @@ oracleProperty({
           .map((s) => [s.serverName, s.identity] as const)
           .sort((x, y) => (x[0] < y[0] ? -1 : 1));
 
+      const extraPresent = (
+        res: Awaited<ReturnType<typeof listInstalledServers>>,
+        serverName: string,
+        expectedValue: string,
+      ) => {
+        if (!plan.withExtra) return true;
+        const entry = (res[0]?.servers ?? []).find(
+          (s) => s.serverName === serverName,
+        );
+        return JSON.stringify(entry?.config ?? {}).includes(expectedValue);
+      };
+
       observe("lifecycle", {
         upsertsOk: upA.success && upB.success && upA2.success,
         afterAdd: pick(list1),
         afterUpdate: pick(list2),
+        extrasOk:
+          extraPresent(list1, plan.serverA, "val-a") &&
+          extraPresent(list2, plan.serverA, "val-updated"),
         rm1: { success: rm1.success, removed: rm1.removed },
         rm2: { success: rm2.success, removed: rm2.removed },
         afterRemove: pick(list3),
       });
     } finally {
-      if (!plan.useLocal) {
-        removeServer(plan.agentType, plan.serverA, { local: false });
-        removeServer(plan.agentType, plan.serverB, { local: false });
+      if (globalConfigPath) {
+        rmSync(globalConfigPath, { force: true });
       }
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -328,6 +324,7 @@ oracleProperty({
           upsertsOk: true,
           afterAdd: expected.afterAdd,
           afterUpdate: expected.afterUpdate,
+          extrasOk: true,
           rm1: { success: true, removed: true },
           rm2: { success: true, removed: false },
           afterRemove: expected.afterRemove,
@@ -340,7 +337,7 @@ oracleProperty({
     {
       name: "second remove reports removed: true",
       law: "A1 all 25 agents round-trip",
-      history: { constructed: "local agent http round-trip with headers" },
+      history: { constructed: "antigravity (stdio + extra)" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "lifecycle"
@@ -423,7 +420,6 @@ oracleProperty({
         { type: "http", url: "https://new.example/mcp" },
         { local: true, cwd },
       );
-      rewriteCopilotCliConfig("github-copilot-cli", mcpPath);
 
       const raw = readFileSync(mcpPath, "utf-8");
       let strictJsonOk = false;
@@ -531,7 +527,9 @@ oracleProperty({
   resolve: (h) => h,
   model: (h) => {
     const added = h.tools.map((t) => `mcp__neon__${t}`);
-    const allow = h.existingSettings ? ["Bash(git status)", ...added] : added;
+    const allow = (
+      h.existingSettings ? ["Bash(git status)", ...added] : added
+    ).sort();
     return { allow };
   },
   reached: (h) => [h.existingSettings ? AA_STATES.merged : AA_STATES.fresh],
@@ -566,8 +564,12 @@ oracleProperty({
             unknown
           >)
         : {};
-      const allow = ((parsed.permissions as Record<string, unknown> | undefined)
-        ?.allow ?? []) as Array<string>;
+      const allow = (
+        ((parsed.permissions as Record<string, unknown> | undefined)?.allow ??
+          []) as Array<string>
+      )
+        .slice()
+        .sort();
       observe("aa", {
         ok: r1.success && r2.success,
         themeKept: plan.existingSettings ? parsed.theme === "dark" : true,

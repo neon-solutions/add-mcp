@@ -412,7 +412,14 @@ function checkSteps(
   for (const [i, step] of plan.steps.entries()) {
     const rec = obs[i];
     const exp = expected.steps[i];
-    if (!rec || !exp) continue;
+    if (!rec || !exp) {
+      return violation(
+        `step ${i} missing`,
+        "expected step observation was not recorded",
+        lawName,
+        { actual: obs.length, expected: plan.steps.length },
+      );
+    }
     if (step.kind === "upsert") everExisted = true;
 
     if (step.kind !== kindFilter) continue;

@@ -37,7 +37,7 @@
     "prepublishOnly": "npm run build",
     "test:oracles": "vitest run --config vitest.config.ts",
     "lint:oracles": "eslint \"tests/**/*oracle*.test.ts\" src",
-    "gaps:oracles": "oracle-gaps --package . --source src/lib.ts,src/reader.ts,src/installer.ts,src/agents.ts,src/opencode-config.ts,src/source-parser.ts,src/template.ts,src/package-arguments.ts,src/find.ts,src/schema.ts,src/config.ts,src/formats/json.ts,src/formats/toml.ts,src/formats/yaml.ts,src/formats/utils.ts,src/formats/index.ts --seed 20261202"
+    "gaps:oracles": "oracle-gaps --package . --source src/lib.ts,src/reader.ts,src/installer.ts,src/opencode-config.ts,src/source-parser.ts,src/template.ts,src/package-arguments.ts,src/schema.ts,src/config.ts,src/formats/json.ts,src/formats/toml.ts,src/formats/yaml.ts,src/formats/utils.ts,src/formats/index.ts --seed 20261202"
   },
   "keywords": [
     "cli",

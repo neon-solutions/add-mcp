@@ -26,7 +26,8 @@ Limits. Excludes known bugs tracked in GitHub issues:
 
 import "./home-sandbox.mjs";
 import fc from "fast-check";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   differs,
@@ -50,8 +51,9 @@ import {
   substituteTemplatePlaceholders,
 } from "../src/template.js";
 import {
+  buildPackageArgumentsArgvInteractive,
   buildPackageArgumentsArgvNonInteractive,
-  normalizeNamedFlag,
+  definitionsFromPackage,
   type RegistryPackageArgumentDefinition,
 } from "../src/package-arguments.js";
 import { resolveServerName, resolveTemplateUrl, toEntry } from "../src/find.js";
@@ -337,6 +339,7 @@ oracleProperty({
   },
   resolve: buildTemplateInput,
   model: (plan) => ({
+    threw: false,
     has: plan.vars.length > 0,
     found: [...plan.vars],
     prompted: plan.willCancel ? [plan.vars[0]!] : [...plan.vars],
@@ -355,32 +358,40 @@ oracleProperty({
     ...(plan.willCancel ? [P2_STATES.cancelled] : []),
   ],
   driver: async (plan, observe) => {
-    const found = findTemplateVars(plan.input);
-    const has = hasTemplateVars({ url: plan.input });
-    const prompted: Array<string> = [];
-    const ask = async (varName: string) => {
-      prompted.push(varName);
-      if (plan.willCancel) return Symbol("cancel");
-      return plan.values[varName] ?? "";
-    };
-    const res = await resolveTemplates(plan.input, ask);
-    const askSilent = async (varName: string) =>
-      plan.willCancel ? Symbol("cancel") : (plan.values[varName] ?? "");
-    const recRes = await resolveRecordTemplates({ k: plan.input }, askSilent);
-    const arrRes = await resolveArrayTemplates([plan.input], askSilent);
-    const substituted = substituteTemplatePlaceholders(plan.input, "SUB");
-    observe("tpl", {
-      has,
-      found,
-      prompted,
-      resolved: res.resolved,
-      cancelled: res.cancelled,
-      recordResolved: recRes.resolved.k,
-      recordCancelled: recRes.cancelled,
-      arrayResolved: arrRes.resolved,
-      arrayCancelled: arrRes.cancelled,
-      substituted,
-    });
+    try {
+      const found = findTemplateVars(plan.input);
+      const has = hasTemplateVars({ url: plan.input });
+      const prompted: Array<string> = [];
+      const ask = async (varName: string) => {
+        prompted.push(varName);
+        if (plan.willCancel) return Symbol("cancel");
+        return plan.values[varName] ?? "";
+      };
+      const res = await resolveTemplates(plan.input, ask);
+      const askSilent = async (varName: string) =>
+        plan.willCancel ? Symbol("cancel") : (plan.values[varName] ?? "");
+      const recRes = await resolveRecordTemplates({ k: plan.input }, askSilent);
+      const arrRes = await resolveArrayTemplates([plan.input], askSilent);
+      const substituted = substituteTemplatePlaceholders(plan.input, "SUB");
+      observe("tpl", {
+        threw: false,
+        has,
+        found,
+        prompted,
+        resolved: res.resolved,
+        cancelled: res.cancelled,
+        recordResolved: recRes.resolved.k,
+        recordCancelled: recRes.cancelled,
+        arrayResolved: arrRes.resolved,
+        arrayCancelled: arrRes.cancelled,
+        substituted,
+      });
+    } catch (err) {
+      observe("tpl", {
+        threw: true,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   },
   timeout: TIMEOUT,
   check: (_plan, trace, expected) => {
@@ -416,45 +427,184 @@ oracleProperty({
   ],
 });
 
-// ---------------------------------------------------------------------------
-// P3: package-arguments.ts
+type PkgArgMode =
+  | "named-default"
+  | "named-value"
+  | "named-template"
+  | "named-optional-empty"
+  | "named-required-empty"
+  | "positional-value"
+  | "positional-default"
+  | "positional-template"
+  | "positional-repeated"
+  | "positional-empty";
 
 interface PkgArgHistory {
-  readonly mode: "named-default" | "positional-value" | "missing-required";
-  readonly flagName: string;
+  readonly mode: PkgArgMode;
+  readonly flagName: "port" | " --host " | "-p";
   readonly val: string;
+  readonly cancelInteractive: boolean;
 }
+
+const EXPECTED_FLAGS: Record<PkgArgHistory["flagName"], string> = {
+  port: "--port",
+  " --host ": "--host",
+  "-p": "-p",
+};
 
 const P3_STATES = {
   namedDefault: "named flag with default",
-  positional: "positional argument with value",
-  missingRequired: "missing required argument emits placeholder",
+  namedValue: "named flag with literal value",
+  namedTemplate: "named flag with template",
+  namedOptionalEmpty: "optional named flag omitted",
+  namedRequiredEmpty: "required named flag emits placeholder",
+  positionalValue: "positional argument with value",
+  positionalDefault: "positional argument with default",
+  positionalTemplate: "positional argument with template",
+  positionalRepeated: "repeated comma-separated positional",
+  positionalEmpty: "empty positional emits placeholder",
+  interactiveCancelled: "interactive prompt cancelled",
 } as const;
 
+function buildPkgDefs(
+  h: PkgArgHistory,
+): Array<RegistryPackageArgumentDefinition> {
+  switch (h.mode) {
+    case "named-default":
+      return [{ type: "named", name: h.flagName, default: h.val }];
+    case "named-value":
+      return [{ type: "named", name: h.flagName, value: h.val }];
+    case "named-template":
+      return [{ type: "named", name: h.flagName, value: `pre-\${VAR}-post` }];
+    case "named-optional-empty":
+      return [{ type: "named", name: h.flagName, isRequired: false }];
+    case "named-required-empty":
+      return [{ type: "named", name: h.flagName, isRequired: true }];
+    case "positional-value":
+      return [{ type: "positional", value: h.val }];
+    case "positional-default":
+      return [{ type: "positional", default: h.val }];
+    case "positional-template":
+      return [{ type: "positional", value: `dir/\${VAR}` }];
+    case "positional-repeated":
+      return [
+        { type: "positional", value: `${h.val}, extra `, isRepeated: true },
+      ];
+    case "positional-empty":
+      return [{ type: "positional", isRequired: true }];
+  }
+}
+
+function modelPkgArg(h: PkgArgHistory) {
+  const flag = EXPECTED_FLAGS[h.flagName];
+  const ph = "<your-variable-value-here>";
+  let nonInteractive: Array<string>;
+  let interactiveResolved: Array<string>;
+  let interactivePrompts: boolean;
+
+  switch (h.mode) {
+    case "named-default":
+      nonInteractive = [flag, h.val];
+      interactiveResolved = [flag, "prompted"];
+      interactivePrompts = true;
+      break;
+    case "named-value":
+      nonInteractive = [flag, h.val];
+      interactiveResolved = [flag, h.val];
+      interactivePrompts = false;
+      break;
+    case "named-template":
+      nonInteractive = [flag, `pre-${ph}-post`];
+      interactiveResolved = [flag, "pre-prompted-post"];
+      interactivePrompts = true;
+      break;
+    case "named-optional-empty":
+      nonInteractive = [];
+      interactiveResolved = [flag, "prompted"];
+      interactivePrompts = true;
+      break;
+    case "named-required-empty":
+      nonInteractive = [flag, ph];
+      interactiveResolved = [flag, "prompted"];
+      interactivePrompts = true;
+      break;
+    case "positional-value":
+      nonInteractive = [h.val];
+      interactiveResolved = [h.val];
+      interactivePrompts = false;
+      break;
+    case "positional-default":
+      nonInteractive = [h.val];
+      interactiveResolved = [h.val];
+      interactivePrompts = false;
+      break;
+    case "positional-template":
+      nonInteractive = [`dir/${ph}`];
+      interactiveResolved = ["dir/prompted"];
+      interactivePrompts = true;
+      break;
+    case "positional-repeated":
+      nonInteractive = [h.val, "extra"];
+      interactiveResolved = [h.val, "extra"];
+      interactivePrompts = false;
+      break;
+    case "positional-empty":
+      nonInteractive = [ph];
+      interactiveResolved = ["prompted"];
+      interactivePrompts = true;
+      break;
+  }
+
+  const cancelled = h.cancelInteractive && interactivePrompts;
+  return {
+    threw: false,
+    defsCount: 1,
+    nonInteractive,
+    interactive: cancelled
+      ? { cancelled: true }
+      : { cancelled: false, argv: interactiveResolved },
+  };
+}
+
 oracleProperty({
-  id: "P3 packageArguments builds deterministic argv and emits placeholder for missing required args",
+  id: "P3 packageArguments builds deterministic argv for non-interactive and interactive modes",
   owns: [
     "src/package-arguments.ts#buildPackageArgumentsArgvNonInteractive",
+    "src/package-arguments.ts#buildPackageArgumentsArgvInteractive",
+    "src/package-arguments.ts#definitionsFromPackage",
     "src/package-arguments.ts#normalizeNamedFlag",
+    "src/package-arguments.ts#isNamedArg",
   ],
   law: {
     statement:
-      "buildPackageArgumentsArgvNonInteractive emits normalized '--flag value' pairs for named arguments with values/defaults, emits positional values in order, and emits '<your-variable-value-here>' for required arguments with neither value nor default.",
+      "buildPackageArgumentsArgvNonInteractive and buildPackageArgumentsArgvInteractive emit normalized flags for named args, split repeated positionals on commas, expand templates or emit '<your-variable-value-here>' for required/positional gaps, omit unset optional named args non-interactively, and return cancelled: true when a prompt returns a symbol.",
     authority: "tests/package-arguments.test.ts and src/package-arguments.ts.",
     limits:
       "Named arguments always include a non-empty name (missing-name crash tracked in issue #161).",
   },
   histories: {
     arbitrary: fc.record<PkgArgHistory>({
-      mode: fc.constantFrom(
-        "named-default" as const,
-        "positional-value" as const,
-        "missing-required" as const,
+      mode: fc.constantFrom<PkgArgMode>(
+        "named-default",
+        "named-value",
+        "named-template",
+        "named-optional-empty",
+        "named-required-empty",
+        "positional-value",
+        "positional-default",
+        "positional-template",
+        "positional-repeated",
+        "positional-empty",
       ),
-      flagName: fc.constantFrom("port", "--host", "-p"),
+      flagName: fc.constantFrom(
+        "port" as const,
+        " --host " as const,
+        "-p" as const,
+      ),
       val: fc.constantFrom("8080", "localhost", "/tmp/db"),
+      cancelInteractive: fc.boolean(),
     }),
-    runs: 18,
+    runs: 30,
     fixedSeeds: [20261210],
     bases: 1,
     states: Object.values(P3_STATES),
@@ -463,58 +613,156 @@ oracleProperty({
       {
         name: "named flag with default",
         enters: [P3_STATES.namedDefault],
-        build: () => ({ mode: "named-default", flagName: "port", val: "8080" }),
+        build: () => ({
+          mode: "named-default",
+          flagName: "port",
+          val: "8080",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "named flag with literal value",
+        enters: [P3_STATES.namedValue],
+        build: () => ({
+          mode: "named-value",
+          flagName: " --host ",
+          val: "localhost",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "named flag with template cancelled",
+        enters: [P3_STATES.namedTemplate, P3_STATES.interactiveCancelled],
+        build: () => ({
+          mode: "named-template",
+          flagName: "-p",
+          val: "8080",
+          cancelInteractive: true,
+        }),
+      },
+      {
+        name: "optional named flag omitted",
+        enters: [P3_STATES.namedOptionalEmpty],
+        build: () => ({
+          mode: "named-optional-empty",
+          flagName: "port",
+          val: "8080",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "required named flag emits placeholder",
+        enters: [P3_STATES.namedRequiredEmpty],
+        build: () => ({
+          mode: "named-required-empty",
+          flagName: " --host ",
+          val: "localhost",
+          cancelInteractive: false,
+        }),
       },
       {
         name: "positional value",
-        enters: [P3_STATES.positional],
+        enters: [P3_STATES.positionalValue],
         build: () => ({
           mode: "positional-value",
           flagName: "port",
           val: "/tmp/db",
+          cancelInteractive: false,
         }),
       },
       {
-        name: "missing required named argument",
-        enters: [P3_STATES.missingRequired],
+        name: "positional default",
+        enters: [P3_STATES.positionalDefault],
         build: () => ({
-          mode: "missing-required",
-          flagName: "--host",
-          val: "localhost",
+          mode: "positional-default",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "positional template",
+        enters: [P3_STATES.positionalTemplate],
+        build: () => ({
+          mode: "positional-template",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "positional repeated",
+        enters: [P3_STATES.positionalRepeated],
+        build: () => ({
+          mode: "positional-repeated",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "positional empty",
+        enters: [P3_STATES.positionalEmpty],
+        build: () => ({
+          mode: "positional-empty",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
         }),
       },
     ],
   },
   resolve: (h) => h,
-  model: (h) => {
-    if (h.mode === "missing-required") {
-      return {
-        argv: [normalizeNamedFlag(h.flagName), "<your-variable-value-here>"],
-      };
-    }
-    if (h.mode === "positional-value") {
-      return { argv: [h.val] };
-    }
-    return {
-      argv: [normalizeNamedFlag(h.flagName), h.val],
+  model: modelPkgArg,
+  reached: (h) => {
+    const modeState: Record<PkgArgMode, string> = {
+      "named-default": P3_STATES.namedDefault,
+      "named-value": P3_STATES.namedValue,
+      "named-template": P3_STATES.namedTemplate,
+      "named-optional-empty": P3_STATES.namedOptionalEmpty,
+      "named-required-empty": P3_STATES.namedRequiredEmpty,
+      "positional-value": P3_STATES.positionalValue,
+      "positional-default": P3_STATES.positionalDefault,
+      "positional-template": P3_STATES.positionalTemplate,
+      "positional-repeated": P3_STATES.positionalRepeated,
+      "positional-empty": P3_STATES.positionalEmpty,
     };
+    const prompts =
+      h.mode === "named-default" ||
+      h.mode === "named-template" ||
+      h.mode === "named-optional-empty" ||
+      h.mode === "named-required-empty" ||
+      h.mode === "positional-template" ||
+      h.mode === "positional-empty";
+    return [
+      modeState[h.mode],
+      ...(h.cancelInteractive && prompts
+        ? [P3_STATES.interactiveCancelled]
+        : []),
+    ];
   },
-  reached: (h) => [
-    h.mode === "named-default"
-      ? P3_STATES.namedDefault
-      : h.mode === "positional-value"
-        ? P3_STATES.positional
-        : P3_STATES.missingRequired,
-  ],
   driver: async (plan, observe) => {
-    const defs: Array<RegistryPackageArgumentDefinition> =
-      plan.mode === "named-default"
-        ? [{ type: "named", name: plan.flagName, default: plan.val }]
-        : plan.mode === "positional-value"
-          ? [{ type: "positional", value: plan.val }]
-          : [{ type: "named", name: plan.flagName, isRequired: true }];
-    const argv = buildPackageArgumentsArgvNonInteractive(defs);
-    observe("pkg", { argv });
+    try {
+      const defs = definitionsFromPackage({
+        packageArguments: buildPkgDefs(plan),
+      });
+      const nonInteractive = buildPackageArgumentsArgvNonInteractive(defs);
+      const interactive = await buildPackageArgumentsArgvInteractive(
+        defs,
+        async () => (plan.cancelInteractive ? Symbol("cancel") : "prompted"),
+      );
+      observe("pkg", {
+        threw: false,
+        defsCount: defs.length,
+        nonInteractive,
+        interactive,
+      });
+    } catch (err) {
+      observe("pkg", {
+        threw: true,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   },
   timeout: TIMEOUT,
   check: (_plan, trace, expected) => {
@@ -533,19 +781,22 @@ oracleProperty({
     {
       name: "missing required arg omitted from argv",
       law: "P3 packageArguments argv",
-      history: { constructed: "missing required named argument" },
+      history: { constructed: "required named flag emits placeholder" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "pkg"
-            ? { checkpoint: o.checkpoint, value: { argv: [] } }
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  nonInteractive: [],
+                },
+              }
             : o,
         ),
     },
   ],
 });
-
-// ---------------------------------------------------------------------------
-// P4: find.ts & real registry.json
 
 interface FindHistory {
   readonly domain: string;
@@ -563,8 +814,10 @@ const REAL_REGISTRY_SAMPLE: ReadonlyArray<unknown> = (() => {
   const raw = JSON.parse(
     readFileSync(join(process.cwd(), "registry.json"), "utf-8"),
   ) as unknown;
-  const list = Array.isArray(raw) ? raw : [];
-  return list.slice(0, 50);
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error("Expected registry.json to be a non-empty JSON array");
+  }
+  return raw.slice(0, 50);
 })();
 
 oracleProperty({
@@ -776,42 +1029,54 @@ oracleProperty({
         : P5_STATES.legacyMigrated,
   ],
   driver: async (plan, observe) => {
-    const protoGuardOk =
-      isPrototypeMemberName("__proto__") &&
-      isPrototypeMemberName("constructor") &&
-      isPrototypeMemberName("toString") &&
-      !isPrototypeMemberName("neon") &&
-      !isPrototypeMemberName("my-server");
-    const envGuardOk =
-      isBearerTokenEnvName("NEON_API_KEY") &&
-      isBearerTokenEnvName("_TOKEN_1") &&
-      !isBearerTokenEnvName("123_BAD") &&
-      !isBearerTokenEnvName("BAD-NAME") &&
-      !isBearerTokenEnvName("");
+    const xdgDir = mkdtempSync(join(tmpdir(), "add-mcp-config-oracle-"));
+    const prevXdg = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = xdgDir;
+    try {
+      const protoGuardOk =
+        isPrototypeMemberName("__proto__") &&
+        isPrototypeMemberName("constructor") &&
+        isPrototypeMemberName("toString") &&
+        !isPrototypeMemberName("neon") &&
+        !isPrototypeMemberName("my-server");
+      const envGuardOk =
+        isBearerTokenEnvName("NEON_API_KEY") &&
+        isBearerTokenEnvName("_TOKEN_1") &&
+        !isBearerTokenEnvName("123_BAD") &&
+        !isBearerTokenEnvName("BAD-NAME") &&
+        !isBearerTokenEnvName("");
 
-    await saveSelectedAgents([...plan.agents]);
-    const gotAgents = (await getLastSelectedAgents()) ?? [];
+      await saveSelectedAgents([...plan.agents]);
+      const gotAgents = (await getLastSelectedAgents()) ?? [];
 
-    if (plan.registryMode === "custom") {
-      await saveFindRegistries([
-        { url: "https://registry.example.test/v0/servers", label: "custom" },
-      ]);
-    } else if (plan.registryMode === "legacy-migrated") {
-      await saveFindRegistries([
-        { url: LEGACY_FIND_REGISTRY_URL },
-        { url: DEFAULT_FIND_REGISTRY_URL },
-      ]);
-    } else {
-      await saveFindRegistries([]);
+      if (plan.registryMode === "custom") {
+        await saveFindRegistries([
+          { url: "https://registry.example.test/v0/servers", label: "custom" },
+        ]);
+      } else if (plan.registryMode === "legacy-migrated") {
+        await saveFindRegistries([
+          { url: LEGACY_FIND_REGISTRY_URL },
+          { url: DEFAULT_FIND_REGISTRY_URL },
+        ]);
+      } else {
+        await saveFindRegistries([]);
+      }
+      const regs = await getFindRegistries();
+
+      observe("cfg", {
+        protoGuardOk,
+        envGuardOk,
+        agents: gotAgents,
+        registryUrls: regs.map((r) => r.url),
+      });
+    } finally {
+      if (prevXdg === undefined) {
+        delete process.env.XDG_CONFIG_HOME;
+      } else {
+        process.env.XDG_CONFIG_HOME = prevXdg;
+      }
+      rmSync(xdgDir, { recursive: true, force: true });
     }
-    const regs = await getFindRegistries();
-
-    observe("cfg", {
-      protoGuardOk,
-      envGuardOk,
-      agents: gotAgents,
-      registryUrls: regs.map((r) => r.url),
-    });
   },
   timeout: TIMEOUT,
   check: (_plan, trace, expected) => {

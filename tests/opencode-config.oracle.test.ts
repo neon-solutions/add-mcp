@@ -36,6 +36,7 @@ import {
   differs,
   oracleProperty,
   pass,
+  violation,
   type ConstructedHistory,
   type Observation,
   type Verdict,
@@ -423,7 +424,14 @@ oracleProperty({
       plan.startText !== null && plan.startText.includes('"theme"');
     for (const [i, exp] of expected.steps.entries()) {
       const rec = obs[i];
-      if (!rec) continue;
+      if (!rec) {
+        return violation(
+          `step ${i} missing`,
+          "expected step observation was not recorded",
+          "O1 OpenCode layout preservation",
+          { actual: obs.length, expected: expected.steps.length },
+        );
+      }
       const okDiff = differs(
         `step ${i} success`,
         "O1 OpenCode layout preservation",
@@ -526,7 +534,14 @@ oracleProperty({
       .map((o) => o.value as StepObs);
     for (const [i, exp] of expected.steps.entries()) {
       const rec = obs[i];
-      if (!rec) continue;
+      if (!rec) {
+        return violation(
+          `step ${i} missing`,
+          "expected step observation was not recorded",
+          "O2 OpenCode list matches installed servers",
+          { actual: obs.length, expected: expected.steps.length },
+        );
+      }
       const diff = differs(
         `step ${i} list`,
         "O2 OpenCode list matches installed servers",

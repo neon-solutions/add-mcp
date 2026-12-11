@@ -1,14 +1,17 @@
 /*
-This oracle owns end-to-end CLI command execution in `src/index.ts` (`add`,
+This oracle tests end-to-end CLI command execution in `src/index.ts` (`add`,
 `list`, `remove`, and `sync`), running the real CLI binary via `tsx` inside
-isolated temp directories with sandboxed HOME.
+isolated temp directories with sandboxed HOME. Because it spawns a subprocess
+from disk, `oracle-gaps` in-process Vite mutations do not reach it.
 
 Laws:
-- C1, CLI add -> list -> remove round-trip preserves unrelated keys, preserves
-  colons in `--header` values and `=` in `--env` values, and exits 0 on valid
-  operations and non-zero on invalid agent names without unhandled crashes.
+- C1, CLI add -> list -> remove round-trip preserves unrelated keys and sibling
+  servers, preserves colons in `--header` values and `=` in `--env` values, and
+  exits 0 on valid operations and non-zero on invalid agent names without
+  unhandled crashes.
 - C2, CLI `sync -y` converges server sets across compatible JSON/TOML agents
-  (Cursor, Claude Code, VS Code, Grok Build) and is idempotent on a second run.
+  (Cursor, Claude Code, VS Code, Grok Build), preserves synced headers, and is
+  idempotent on a second run.
 
 Limits. Excludes known bugs tracked in GitHub issues:
 - #153: `sync` rename collisions and reused `oldName` deletions.
@@ -67,9 +70,6 @@ function runCli(
 
 const TIMEOUT = 60_000;
 
-// ---------------------------------------------------------------------------
-// C1: CLI add -> list -> remove round-trip
-
 interface CliRoundTripHistory {
   readonly agent: "cursor" | "claude-code" | "vscode";
   readonly remote: boolean;
@@ -84,10 +84,14 @@ const C1_STATES = {
 
 oracleProperty({
   id: "C1 CLI add, list, and remove round-trip cleanly and preserve flag values",
-  owns: ["src/index.ts#main"],
+  owns: [
+    "src/index.ts#main",
+    "src/index.ts#runListCommand",
+    "src/index.ts#runRemoveCommand",
+  ],
   law: {
     statement:
-      "Running `add-mcp <source> -n <name> -a <agent> -y`, `add-mcp list -a <agent>`, and `add-mcp remove <name> -a <agent> -y` succeeds with exit 0, preserves colons in --header values and '=' in --env values, keeps unrelated config keys, and rejects unknown agent names with non-zero exit.",
+      "Running `add-mcp <source> -n <name> -a <agent> -y`, `add-mcp list -a <agent>`, and `add-mcp remove <name> -a <agent> -y` succeeds with exit 0, preserves colons in --header values and '=' in --env values, keeps unrelated top-level config keys and sibling servers, and rejects unknown agent names with non-zero exit.",
     authority: "README.md CLI reference and tests/e2e/cli.test.ts.",
     limits:
       "Places server name before -a in remove (see issue #160) and excludes prototype agent names.",
@@ -100,7 +104,7 @@ oracleProperty({
         "vscode" as const,
       ),
       remote: fc.boolean(),
-      serverName: fc.constantFrom("neon", "my-srv", "analytics"),
+      serverName: fc.constantFrom("alpha-srv", "my-srv", "analytics"),
     }),
     runs: 6,
     fixedSeeds: [20261210],
@@ -111,7 +115,11 @@ oracleProperty({
       {
         name: "remote add with colon header on cursor",
         enters: [C1_STATES.remoteHeaderColon, C1_STATES.invalidAgentRejected],
-        build: () => ({ agent: "cursor", remote: true, serverName: "neon" }),
+        build: () => ({
+          agent: "cursor",
+          remote: true,
+          serverName: "alpha-srv",
+        }),
       },
       {
         name: "stdio add with equals env on claude-code",
@@ -134,6 +142,7 @@ oracleProperty({
     afterRemoveEmpty: true,
     invalidAgentNonZero: true,
     keepServerIntact: true,
+    unrelatedKeyKept: true,
     agent: h.agent,
   }),
   reached: (h) => [
@@ -143,7 +152,27 @@ oracleProperty({
   driver: async (plan, observe) => {
     const cwd = mkdtempSync(join(tmpdir(), "add-mcp-cli-c1-"));
     try {
-      // Seed an unrelated sibling server to verify CLI preserves it.
+      const configPath =
+        plan.agent === "cursor"
+          ? join(cwd, ".cursor", "mcp.json")
+          : plan.agent === "vscode"
+            ? join(cwd, ".vscode", "mcp.json")
+            : join(cwd, ".mcp.json");
+      if (plan.agent === "cursor") {
+        mkdirSync(join(cwd, ".cursor"), { recursive: true });
+      } else if (plan.agent === "vscode") {
+        mkdirSync(join(cwd, ".vscode"), { recursive: true });
+      }
+      const configKey = plan.agent === "vscode" ? "servers" : "mcpServers";
+      writeFileSync(
+        configPath,
+        JSON.stringify(
+          { unrelatedKey: "preserve-me", [configKey]: {} },
+          null,
+          2,
+        ),
+      );
+
       upsertServer(
         plan.agent,
         "keep-sibling",
@@ -153,7 +182,7 @@ oracleProperty({
 
       const addArgs = plan.remote
         ? [
-            "https://mcp.neon.tech/mcp",
+            "https://example.test/mcp",
             "-n",
             plan.serverName,
             "-a",
@@ -163,7 +192,7 @@ oracleProperty({
             "-y",
           ]
         : [
-            "npx -y @neon/mcp",
+            "npx -y @oracle/mcp",
             "-n",
             plan.serverName,
             "-a",
@@ -201,6 +230,10 @@ oracleProperty({
       const namesAfter = (listedAfter[0]?.servers ?? []).map(
         (s) => s.serverName,
       );
+      const rawAfter = JSON.parse(readFileSync(configPath, "utf-8")) as Record<
+        string,
+        unknown
+      >;
       const badAgent = runCli(["list", "-a", "not-a-real-agent"], cwd);
 
       observe("cli", {
@@ -212,6 +245,7 @@ oracleProperty({
         afterRemoveEmpty: !namesAfter.includes(plan.serverName),
         invalidAgentNonZero: badAgent.code !== 0,
         keepServerIntact: namesAfter.includes("keep-sibling"),
+        unrelatedKeyKept: rawAfter.unrelatedKey === "preserve-me",
         agent: plan.agent,
       });
     } finally {
@@ -252,9 +286,6 @@ oracleProperty({
   ],
 });
 
-// ---------------------------------------------------------------------------
-// C2: CLI sync convergence & idempotency across compatible agents
-
 interface SyncHistory {
   readonly agentA: "cursor" | "claude-code";
   readonly agentB: "vscode" | "grok-build";
@@ -269,10 +300,10 @@ const C2_STATES = {
 
 oracleProperty({
   id: "C2 CLI sync converges compatible agents and is idempotent",
-  owns: ["src/index.ts#main"],
+  owns: ["src/index.ts#runSyncCommand", "src/index.ts#buildSyncGroups"],
   law: {
     statement:
-      "Running `add-mcp sync -y` across compatible agents converges them to the union of distinct servers, preserves unrelated config keys, and running `add-mcp sync -y` a second time makes zero changes with zero conflicts.",
+      "Running `add-mcp sync -y` across compatible agents converges them to the union of distinct servers, preserves synced headers and unrelated config keys, and running `add-mcp sync -y` a second time makes zero changes with zero conflicts.",
     authority: "README.md sync command and tests/e2e/cli.test.ts.",
     limits:
       "Uses Cursor/Claude Code/VS Code/Grok Build with distinct non-colliding server names; excludes rename collisions (#153) and empty-object vs undefined false conflicts (#154).",
@@ -316,6 +347,7 @@ oracleProperty({
     noConflictsOnSecondRun: true,
     agentAIds: ["@oracle/local-b", "https://alpha.oracle.test/mcp"],
     agentBIds: ["@oracle/local-b", "https://alpha.oracle.test/mcp"],
+    headersSyncedToB: true,
     unrelatedKeyKept: true,
   }),
   reached: (h) => [
@@ -367,6 +399,15 @@ oracleProperty({
           .map((s) => s.identity)
           .sort();
 
+      const agentBAlpha = (
+        listed.find((a) => a.agentType === plan.agentB)?.servers ?? []
+      ).find((s) => s.serverName === "alpha");
+      const headersSyncedToB = plan.includeHeader
+        ? JSON.stringify(agentBAlpha?.config ?? {}).includes(
+            '"X-Team":"devrel"',
+          )
+        : true;
+
       const agentAPath =
         plan.agentA === "cursor"
           ? join(cwd, ".cursor", "mcp.json")
@@ -382,6 +423,7 @@ oracleProperty({
         noConflictsOnSecondRun: !s2.output.includes("Skipped (conflicts)"),
         agentAIds: idsFor(plan.agentA),
         agentBIds: idsFor(plan.agentB),
+        headersSyncedToB,
         unrelatedKeyKept: rawA.unrelated === "keep-me",
       });
     } finally {
