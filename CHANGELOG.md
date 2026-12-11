@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- fix OpenCode and GitHub Copilot CLI configs that start with a UTF-8 byte order mark, which Windows editors often save. Installs, `list`, and `remove` failed with `Invalid JSON`; they now read the file. A Copilot CLI file is written back without the byte order mark, since Copilot CLI parses it as strict JSON.
+- `list` and `remove` report a JSON config with a syntax error or a top level that is not an object, with the file name. A syntax error also names the line and column, except in GitHub Copilot CLI and OpenCode configs, which report `Invalid JSON in <file>`. `list` printed whatever part of the file parsed, without an error: the servers before a syntax error, or no servers for a top-level array, where `remove` then reported no matching server. A Copilot CLI `.mcp.json` holding only `}` and a config holding an unclosed block comment such as `/* unclosed` are now refused instead of read as empty.
+- `remove` deletes every copy of a server name that a JSON config repeats. Only the first copy was removed, and agents read the last, so the server stayed installed. Comments inside that server map are not kept.
+- OpenCode `remove` no longer deletes a setting under `mcp.servers` that is not a server (for example `"note": "hello"`). `list` never showed it, and `remove` reported it as removed.
 - fix `upsertServer`, `installServer`, and `add-mcp sync` writing remote servers into Claude Desktop's `claude_desktop_config.json`, which only takes stdio servers. Installs to an agent that doesn't support the server's transport now fail without touching the file, and `sync` lists those targets as skipped.
 - `add-mcp <url> -y` skips agents that don't support the server's transport when it picks the agents itself, as `--all` does, instead of exiting 1. `-a claude-desktop` with a URL still fails.
 

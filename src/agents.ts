@@ -7,6 +7,7 @@ import type { AgentConfig, AgentType, McpServerConfig } from "./types.js";
 import { getLastSelectedAgents, saveSelectedAgents } from "./config.js";
 import { resolvedBearerTokenEnv } from "./schema.js";
 import { isBareServerMap } from "./formats/utils.js";
+import { withoutBom } from "./formats/json.js";
 import { OPENCODE_NATIVE_CONFIG_KEY } from "./opencode-config.js";
 
 const home = homedir();
@@ -950,14 +951,14 @@ function isVscodeServersWrapper(obj: Record<string, unknown>): boolean {
 }
 
 function parseCopilotProjectFile(configPath: string): Record<string, unknown> {
+  const text = withoutBom(readFileSync(configPath, "utf-8"));
   const errors: jsonc.ParseError[] = [];
-  const parsed: unknown = jsonc.parse(
-    readFileSync(configPath, "utf-8"),
-    errors,
-  );
-  // Empty and comment-only files parse as undefined with only ValueExpected.
+  const parsed: unknown = jsonc.parse(text, errors);
+  // ValueExpected also fires for tokens like `}`. Only a file that is empty
+  // after comments are stripped is an empty config.
   if (
     parsed === undefined &&
+    jsonc.stripComments(text).trim() === "" &&
     errors.every((error) => error.error === jsonc.ParseErrorCode.ValueExpected)
   ) {
     return {};

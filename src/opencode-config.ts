@@ -5,6 +5,7 @@ import {
   removeJsonConfigKey,
   writeJsonConfig,
   setNestedValue,
+  withoutBom,
 } from "./formats/json.js";
 
 export const OPENCODE_LEGACY_CONFIG_KEY = "mcp";
@@ -85,7 +86,7 @@ function parseOpenCodeJsonc(configPath: string): JsonObject {
     return {};
   }
 
-  const text = readFileSync(configPath, "utf-8");
+  const text = withoutBom(readFileSync(configPath, "utf-8"));
   const errors: jsonc.ParseError[] = [];
   const parsed: unknown = jsonc.parse(text, errors, {
     allowTrailingComma: true,
@@ -457,11 +458,14 @@ export function removeOpenCodeServer(
   }
 
   const layout = readOpenCodeLayout(configPath);
-  const inNative = !!(
-    layout.nativeMap && Object.hasOwn(layout.nativeMap, serverName)
-  );
+  const native = layout.nativeMap ?? {};
+  const inNative =
+    Object.hasOwn(native, serverName) &&
+    isOpenCodeServerEntry(native[serverName]);
   const inLegacy = Object.hasOwn(layout.legacy, serverName);
-  if (!inNative && !inLegacy) {
+  // Remove only what listOpenCodeServers lists: a native key that holds a
+  // setting hides the legacy entry of the same name.
+  if (!inNative && (!inLegacy || Object.hasOwn(native, serverName))) {
     return false;
   }
 
