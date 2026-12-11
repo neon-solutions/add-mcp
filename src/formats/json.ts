@@ -94,7 +94,7 @@ function parseForEdit(filePath: string, rawContent: string): ConfigFile {
   return parsed;
 }
 
-/** jsonc.modify cannot add a key under a value that is not an object. */
+/** jsonc.modify also refuses a non-object parent, but its error names neither the file nor the key. */
 function refuseNonObjectParents(
   filePath: string,
   config: ConfigFile,
