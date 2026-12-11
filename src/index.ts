@@ -4,7 +4,7 @@ import { program } from "commander";
 import * as p from "@clack/prompts";
 import chalk from "chalk";
 import { homedir } from "os";
-import type { AgentType, TransportType } from "./types.js";
+import type { AgentType, ParsedSource, TransportType } from "./types.js";
 import { agentAliases } from "./types.js";
 import {
   agents,
@@ -154,12 +154,12 @@ function resolveAgentType(input: string): AgentType | null {
   const lower = input.toLowerCase();
 
   // Check if it's a direct agent type
-  if (lower in agents) {
+  if (Object.hasOwn(agents, lower)) {
     return lower as AgentType;
   }
 
   // Check aliases
-  if (lower in agentAliases) {
+  if (Object.hasOwn(agentAliases, lower)) {
     return agentAliases[lower]!;
   }
 
@@ -221,11 +221,17 @@ function extractOptions(
   return raw as Options;
 }
 
+function isOptionValue(value: string | undefined): value is string {
+  return value !== undefined && value !== "" && !value.startsWith("-");
+}
+
 /**
  * Commander does not reliably route flags like -a, -y, -g to subcommands
  * when the parent program also defines them. This function re-parses
  * process.argv to extract shared option values regardless of which
- * Commander level consumed them.
+ * Commander level consumed them. Value options take exactly one value, as
+ * Commander declares them, so a positional such as `remove -a cursor neon`'s
+ * server name is never read as a second agent.
  */
 function extractSubcommandOptionsFromArgv(): Partial<Options> {
   const argv = process.argv.slice(2);
@@ -255,19 +261,11 @@ function extractSubcommandOptionsFromArgv(): Partial<Options> {
       result.autoApprove = true;
       continue;
     }
-    if (arg === "--approve-tool") {
+    if (arg === "--approve-tool" && isOptionValue(argv[i + 1])) {
       const tools: string[] = result.approveTool ? [...result.approveTool] : [];
-      let j = i + 1;
-      while (j < argv.length) {
-        const value = argv[j];
-        if (!value || value.startsWith("-")) break;
-        tools.push(value);
-        j += 1;
-      }
-      if (tools.length > 0) {
-        result.approveTool = tools;
-      }
-      i = j - 1;
+      tools.push(argv[i + 1]!);
+      result.approveTool = tools;
+      i += 1;
       continue;
     }
     if ((arg === "-h" || arg === "--header") && argv[i + 1]) {
@@ -296,19 +294,11 @@ function extractSubcommandOptionsFromArgv(): Partial<Options> {
       i += 1;
       continue;
     }
-    if (arg === "-a" || arg === "--agent") {
+    if ((arg === "-a" || arg === "--agent") && isOptionValue(argv[i + 1])) {
       const agents: string[] = result.agent ? [...result.agent] : [];
-      let j = i + 1;
-      while (j < argv.length) {
-        const value = argv[j];
-        if (!value || value.startsWith("-")) break;
-        agents.push(value);
-        j += 1;
-      }
-      if (agents.length > 0) {
-        result.agent = agents;
-      }
-      i = j - 1;
+      agents.push(argv[i + 1]!);
+      result.agent = agents;
+      i += 1;
     }
   }
 
@@ -1560,7 +1550,7 @@ const TRANSPORT_ALIASES: Record<string, "http" | "sse"> = {
 function normalizeTransportType(
   raw: unknown,
 ): import("./types.js").TransportType {
-  if (typeof raw === "string" && raw in TRANSPORT_ALIASES) {
+  if (typeof raw === "string" && Object.hasOwn(TRANSPORT_ALIASES, raw)) {
     return TRANSPORT_ALIASES[raw]!;
   }
   return "http";
@@ -1754,7 +1744,14 @@ async function main(target: string | undefined, options: Options) {
 
   // Parse the source
   spinner.start("Parsing source...");
-  const parsed = parseSource(target);
+  let parsed: ParsedSource;
+  try {
+    parsed = parseSource(target);
+  } catch (error) {
+    spinner.stop("Could not parse source", 1);
+    p.log.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
   const isRemote = isRemoteSource(parsed);
   const sourceType = isRemote ? "remote" : "local";
   spinner.stop(`Source: ${chalk.cyan(parsed.value)} (${sourceType})`);
