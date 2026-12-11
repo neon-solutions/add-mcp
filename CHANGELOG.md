@@ -3,7 +3,6 @@
 ## [Unreleased]
 
 - add the `openclaw` agent. It installs globally into `mcp.servers` in `openclaw.json`, found the way OpenClaw finds it (`OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`, `OPENCLAW_HOME`, default `~/.openclaw/openclaw.json`); `--timeout` is written as `requestTimeoutMs`.
-- installs into a JSON config whose parent key on the server path is not an object now fail with the file and key named, instead of jsonc-parser's `Can not add index to parent of type null`. The file is left unchanged.
 
 ## [2.7.0] - 2026-12-02
 
