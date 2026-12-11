@@ -56,10 +56,7 @@ function namedFlag(
   return normalizeNamedFlag(name);
 }
 
-/**
- * Throws when a named argument has no `name`. Callers run this before
- * prompting so invalid registry data fails before the user answers anything.
- */
+/** Call before prompting so invalid registry data fails before the user answers anything. */
 export function assertNamedArgumentsHaveNames(
   definitions: RegistryPackageArgumentDefinition[],
 ): void {

@@ -145,7 +145,7 @@ export function resolveTemplateUrl(
   return templateUrl.replace(/\{([^}]+)\}/g, (fullMatch, rawName: string) => {
     const key = String(rawName);
     const replacement = Object.hasOwn(values, key) ? values[key] : undefined;
-    return replacement && replacement.length > 0 ? replacement : fullMatch;
+    return replacement ? replacement : fullMatch;
   });
 }
 
@@ -607,7 +607,6 @@ async function resolveInteractivePackage(
   };
 }
 
-/** Registry data for the chosen entry cannot be turned into an install. */
 export class InvalidRegistryEntryError extends Error {
   override name = "InvalidRegistryEntryError";
 }

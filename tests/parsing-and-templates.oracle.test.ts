@@ -833,8 +833,8 @@ oracleProperty({
         name: "named flag with default",
         enters: [P3_STATES.namedDefault],
         build: () => ({
-          mode: "named-default" as const,
-          flagName: "port" as const,
+          mode: "named-default",
+          flagName: "port",
           val: "8080",
           cancelInteractive: false,
         }),
@@ -843,8 +843,8 @@ oracleProperty({
         name: "named flag with literal value",
         enters: [P3_STATES.namedValue],
         build: () => ({
-          mode: "named-value" as const,
-          flagName: " --host " as const,
+          mode: "named-value",
+          flagName: " --host ",
           val: "localhost",
           cancelInteractive: false,
         }),
@@ -853,8 +853,8 @@ oracleProperty({
         name: "named flag with template cancelled",
         enters: [P3_STATES.namedTemplate, P3_STATES.interactiveCancelled],
         build: () => ({
-          mode: "named-template" as const,
-          flagName: "-p" as const,
+          mode: "named-template",
+          flagName: "-p",
           val: "8080",
           cancelInteractive: true,
         }),
@@ -863,8 +863,8 @@ oracleProperty({
         name: "optional named flag omitted",
         enters: [P3_STATES.namedOptionalEmpty],
         build: () => ({
-          mode: "named-optional-empty" as const,
-          flagName: "port" as const,
+          mode: "named-optional-empty",
+          flagName: "port",
           val: "8080",
           cancelInteractive: false,
         }),
@@ -873,8 +873,8 @@ oracleProperty({
         name: "required named flag emits placeholder",
         enters: [P3_STATES.namedRequiredEmpty],
         build: () => ({
-          mode: "named-required-empty" as const,
-          flagName: " --host " as const,
+          mode: "named-required-empty",
+          flagName: " --host ",
           val: "localhost",
           cancelInteractive: false,
         }),
@@ -883,8 +883,8 @@ oracleProperty({
         name: "named argument with missing name throws before prompting",
         enters: [P3_STATES.namedInvalidMissing],
         build: () => ({
-          mode: "named-missing-name" as const,
-          flagName: "port" as const,
+          mode: "named-missing-name",
+          flagName: "port",
           val: "8080",
           cancelInteractive: false,
         }),
@@ -893,8 +893,8 @@ oracleProperty({
         name: "named argument with blank name throws before prompting",
         enters: [P3_STATES.namedInvalidMissing],
         build: () => ({
-          mode: "named-blank-name" as const,
-          flagName: "port" as const,
+          mode: "named-blank-name",
+          flagName: "port",
           val: "8080",
           cancelInteractive: false,
         }),
@@ -903,8 +903,8 @@ oracleProperty({
         name: "positional value",
         enters: [P3_STATES.positionalValue],
         build: () => ({
-          mode: "positional-value" as const,
-          flagName: "port" as const,
+          mode: "positional-value",
+          flagName: "port",
           val: "/tmp/db",
           cancelInteractive: false,
         }),
@@ -913,8 +913,8 @@ oracleProperty({
         name: "positional default",
         enters: [P3_STATES.positionalDefault],
         build: () => ({
-          mode: "positional-default" as const,
-          flagName: "port" as const,
+          mode: "positional-default",
+          flagName: "port",
           val: "/tmp/db",
           cancelInteractive: false,
         }),
@@ -923,8 +923,8 @@ oracleProperty({
         name: "positional template",
         enters: [P3_STATES.positionalTemplate],
         build: () => ({
-          mode: "positional-template" as const,
-          flagName: "port" as const,
+          mode: "positional-template",
+          flagName: "port",
           val: "/tmp/db",
           cancelInteractive: false,
         }),
@@ -933,8 +933,8 @@ oracleProperty({
         name: "positional repeated",
         enters: [P3_STATES.positionalRepeated],
         build: () => ({
-          mode: "positional-repeated" as const,
-          flagName: "port" as const,
+          mode: "positional-repeated",
+          flagName: "port",
           val: "/tmp/db",
           cancelInteractive: false,
         }),
@@ -943,8 +943,8 @@ oracleProperty({
         name: "positional empty",
         enters: [P3_STATES.positionalEmpty],
         build: () => ({
-          mode: "positional-empty" as const,
-          flagName: "port" as const,
+          mode: "positional-empty",
+          flagName: "port",
           val: "/tmp/db",
           cancelInteractive: false,
         }),
@@ -1093,8 +1093,11 @@ interface FindHistory {
 
 const P4_STATES = {
   resolvedUrl: "own template URL key substituted",
+  emptyOwnValue: "empty own template URL value stays as placeholder",
   unsetProtoKey: "unset Object.prototype key stays as placeholder",
   comDomain: "leading com. stripped while inner com preserved",
+  fallbackTokens: "empty cleaned name falls back to full-name tokens",
+  fallbackServer: "punctuation-only name falls back to server",
   registryChecked: "real registry.json entries parse cleanly",
 } as const;
 
@@ -1115,12 +1118,23 @@ const PROTO_KEYS = new Set([
   "__proto__",
 ]);
 
-function modelServerName(domain: string, slug: string): string {
-  const full = `${domain}/${slug}`.toLowerCase();
+function cleanedNameTokens(full: string): Array<string> {
   const withoutLeadingCom = full.startsWith("com.") ? full.slice(4) : full;
   const withoutMcp = withoutLeadingCom.split("mcp").join("");
-  const tokens = withoutMcp.split(/[^a-z0-9]+/).filter((t) => t.length > 0);
-  return tokens.join("-") || "server";
+  return withoutMcp.split(/[^a-z0-9]+/).filter((t) => t.length > 0);
+}
+
+function modelServerName(domain: string, slug: string): string {
+  const full = `${domain}/${slug}`.toLowerCase();
+  const tokens = cleanedNameTokens(full);
+  if (tokens.length > 0) {
+    return tokens.join("-");
+  }
+  const fallback = full
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length > 0)
+    .join("-");
+  return fallback || "server";
 }
 
 oracleProperty({
@@ -1132,7 +1146,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      "resolveServerName strips only a leading com. before removing mcp and joining alphanumeric tokens with hyphens (falling back to 'server'), resolveTemplateUrl substitutes only non-empty own keys of values so unset Object.prototype names remain as placeholders, and real registry.json entries parse cleanly via toEntry.",
+      "resolveServerName strips only a leading com. before removing mcp and joining alphanumeric tokens with hyphens (falling back to full-name alphanumeric tokens, then 'server'), resolveTemplateUrl substitutes only non-empty own keys of values so unset Object.prototype names and empty values remain as placeholders, and real registry.json entries parse cleanly via toEntry.",
     authority: "tests/find.test.ts and src/find.ts (issue #161).",
     limits:
       "Registry sample checks the first 50 entries of bundled registry.json; fallback names still strip embedded 'mcp' substrings.",
@@ -1147,8 +1161,17 @@ oracleProperty({
         "com.company",
         "io.github.commerce",
         "commcp.foo",
+        "com.mcp",
+        "---",
       ),
-      slug: fc.constantFrom("postgres", "billing", "mcp", "server", "bar-com"),
+      slug: fc.constantFrom(
+        "postgres",
+        "billing",
+        "mcp",
+        "server",
+        "bar-com",
+        "---",
+      ),
       varKey: fc.constantFrom(
         "region",
         "tenant",
@@ -1158,7 +1181,7 @@ oracleProperty({
         "hasOwnProperty",
         "__proto__",
       ),
-      varVal: fc.constantFrom("us-east", "acme", "prod"),
+      varVal: fc.constantFrom("us-east", "acme", "prod", ""),
       provideValue: fc.boolean(),
     }),
     runs: 30,
@@ -1195,7 +1218,7 @@ oracleProperty({
       },
       {
         name: "commcp.foo/bar-com keeps inner com after mcp removal",
-        enters: [P4_STATES.comDomain, P4_STATES.registryChecked],
+        enters: [P4_STATES.unsetProtoKey, P4_STATES.registryChecked],
         build: () => ({
           domain: "commcp.foo",
           slug: "bar-com",
@@ -1204,27 +1227,69 @@ oracleProperty({
           provideValue: false,
         }),
       },
+      {
+        name: "com.mcp/mcp falls back to full-name tokens and keeps empty own value as placeholder",
+        enters: [
+          P4_STATES.fallbackTokens,
+          P4_STATES.emptyOwnValue,
+          P4_STATES.registryChecked,
+        ],
+        build: () => ({
+          domain: "com.mcp",
+          slug: "mcp",
+          varKey: "region",
+          varVal: "",
+          provideValue: true,
+        }),
+      },
+      {
+        name: "punctuation-only name falls back to server",
+        enters: [P4_STATES.fallbackServer, P4_STATES.registryChecked],
+        build: () => ({
+          domain: "---",
+          slug: "---",
+          varKey: "env",
+          varVal: "prod",
+          provideValue: true,
+        }),
+      },
     ],
   },
   resolve: (h) => h,
   model: (h) => ({
     threw: false,
-    expectedUrl: h.provideValue
-      ? `https://${h.varVal}.example.test/mcp`
-      : `https://{${h.varKey}}.example.test/mcp`,
+    expectedUrl:
+      h.provideValue && h.varVal.length > 0
+        ? `https://${h.varVal}.example.test/mcp`
+        : `https://{${h.varKey}}.example.test/mcp`,
     allValidRegistryEntries: true,
     resolvedName: modelServerName(h.domain, h.slug),
   }),
-  reached: (h) => [
-    P4_STATES.registryChecked,
-    ...(h.provideValue ? [P4_STATES.resolvedUrl] : []),
-    ...(!h.provideValue && PROTO_KEYS.has(h.varKey)
-      ? [P4_STATES.unsetProtoKey]
-      : []),
-    ...(h.domain.includes("com") || h.slug.includes("com")
-      ? [P4_STATES.comDomain]
-      : []),
-  ],
+  reached: (h) => {
+    const full = `${h.domain}/${h.slug}`.toLowerCase();
+    const cleanedTokens = cleanedNameTokens(full);
+    const fullTokens = full.split(/[^a-z0-9]+/).filter((t) => t.length > 0);
+    return [
+      P4_STATES.registryChecked,
+      ...(h.provideValue && h.varVal.length > 0 ? [P4_STATES.resolvedUrl] : []),
+      ...(h.provideValue && h.varVal.length === 0
+        ? [P4_STATES.emptyOwnValue]
+        : []),
+      ...(!h.provideValue && PROTO_KEYS.has(h.varKey)
+        ? [P4_STATES.unsetProtoKey]
+        : []),
+      ...(h.domain.startsWith("com.") &&
+      (h.domain.slice(4).includes("com") || h.slug.includes("com"))
+        ? [P4_STATES.comDomain]
+        : []),
+      ...(cleanedTokens.length === 0 && fullTokens.length > 0
+        ? [P4_STATES.fallbackTokens]
+        : []),
+      ...(cleanedTokens.length === 0 && fullTokens.length === 0
+        ? [P4_STATES.fallbackServer]
+        : []),
+    ];
+  },
   driver: async (plan, observe) => {
     try {
       const entry = toEntry({
