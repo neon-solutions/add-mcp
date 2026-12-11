@@ -1317,8 +1317,6 @@ test("E2E: Pi sse install does not write a type field", () => {
 });
 
 // ============================================
-// E2E Tests: Kilo Code (OpenCode-style JSON)
-// ============================================
 // E2E Tests: Devin
 // ============================================
 
@@ -1348,7 +1346,7 @@ test("E2E: Install to Devin (local) - remote sse keeps headers", () => {
   });
 });
 
-test("E2E: Install to Devin keeps other servers and settings in the file", () => {
+test("E2E: Install to Devin keeps comments and other servers", () => {
   const tempDir = createTempDir();
   const configPath = join(tempDir, ".devin", "mcp_config.json");
   mkdirSync(join(tempDir, ".devin"));

@@ -2687,6 +2687,21 @@ test("E2E CLI: Devin global install and remove follow XDG_CONFIG_HOME", () => {
   assert.deepStrictEqual(after.mcpServers, {});
 });
 
+test("E2E CLI: Devin treats an empty XDG_CONFIG_HOME as unset", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const install = runCli(
+    ["mcp-server-postgres", "-a", "devin", "-g", "-y", "--name", "pg"],
+    projectDir,
+    homeDir,
+    { XDG_CONFIG_HOME: "" },
+  );
+  assert.strictEqual(install.status, 0, `${install.stdout}\n${install.stderr}`);
+  assert.ok(existsSync(join(homeDir, ".config", "devin", "mcp_config.json")));
+  assert.strictEqual(existsSync(join(projectDir, "devin")), false);
+});
+
 test("E2E CLI: Mastra alias installs into .mastracode/mcp.json", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();

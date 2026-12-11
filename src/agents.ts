@@ -649,7 +649,7 @@ function transformMastraCodeConfig(
 
 /**
  * Devin writes an explicit `transport` on every entry, as `devin mcp add`
- * does. OAuth scopes go in `oauthScopes`.
+ * does. See https://cli.devin.ai/docs/extensibility/mcp/configuration.
  */
 function transformDevinConfig(
   _serverName: string,
