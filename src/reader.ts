@@ -1,5 +1,10 @@
 import type { AgentType, ConfigFile } from "./types.js";
-import { agents, detectProjectAgents, detectGlobalAgents } from "./agents.js";
+import {
+  agents,
+  detectProjectAgents,
+  detectGlobalAgents,
+  isMcpServerEntry,
+} from "./agents.js";
 import {
   getConfigPath,
   getConfigKey,
@@ -144,7 +149,11 @@ export function readServersForAgent(
     !Array.isArray(serversObj)
   ) {
     for (const [serverName, serverConfig] of Object.entries(serversObj)) {
-      if (serverConfig && typeof serverConfig === "object") {
+      if (
+        serverConfig &&
+        typeof serverConfig === "object" &&
+        isMcpServerEntry(agentType, serverConfig)
+      ) {
         const config = serverConfig as Record<string, unknown>;
         servers.push({
           serverName,

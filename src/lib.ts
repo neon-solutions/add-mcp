@@ -1,6 +1,6 @@
 import { existsSync } from "fs";
 import type { AgentType, McpServerConfig } from "./types.js";
-import { agents } from "./agents.js";
+import { agents, isMcpServerEntry } from "./agents.js";
 import {
   getConfigPath,
   getConfigKey,
@@ -76,12 +76,20 @@ export interface RemoveServerResult {
   error?: string;
 }
 
-function hasServer(serversObj: unknown, serverName: string): boolean {
+function hasServer(
+  agentType: AgentType,
+  serversObj: unknown,
+  serverName: string,
+): boolean {
   return (
     !!serversObj &&
     typeof serversObj === "object" &&
     !Array.isArray(serversObj) &&
-    Object.prototype.hasOwnProperty.call(serversObj, serverName)
+    Object.prototype.hasOwnProperty.call(serversObj, serverName) &&
+    isMcpServerEntry(
+      agentType,
+      (serversObj as Record<string, unknown>)[serverName],
+    )
   );
 }
 
@@ -104,7 +112,9 @@ function doRemove(
 
   const configKey = getConfigKey(agent, options);
   const fullConfig = readConfig(configPath, agent.format);
-  if (!hasServer(getNestedValue(fullConfig, configKey), serverName)) {
+  if (
+    !hasServer(agentType, getNestedValue(fullConfig, configKey), serverName)
+  ) {
     return { success: true, path: configPath, removed: false };
   }
 
