@@ -1187,6 +1187,10 @@ export const agents: Record<AgentType, AgentConfig> = {
     format: "json",
     supportedTransports: ["stdio", "http", "sse"],
     supportedFields: ["scopes"],
+    resolveConfigPath: (_agent, { local, cwd }) =>
+      local
+        ? join(cwd, ".devin", "mcp_config.json")
+        : join(getDevinConfigDir(), "mcp_config.json"),
     detectGlobalInstall: async () => {
       return existsSync(getDevinConfigDir());
     },
