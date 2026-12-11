@@ -9,6 +9,7 @@ Verified against add-mcp **2.6.1** on **2026-11-16**: [agent configuration sourc
 
 | Agent                  | `--agent`            | Project path                                                                  | Global path                                                                                                     |
 | ---------------------- | -------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Amp                    | `amp`                | `.amp/settings.json` (or existing `.amp/settings.jsonc`)                      | `~/.config/amp/settings.json` (or existing `~/.config/amp/settings.jsonc`)                                      |
 | Antigravity            | `antigravity`        | —                                                                             | `~/.gemini/config/mcp_config.json` (shared by Antigravity, Antigravity IDE, and Antigravity CLI)                |
 | Cline VSCode Extension | `cline`              | —                                                                             | `~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
 | Cline CLI              | `cline-cli`          | —                                                                             | `~/.cline/data/settings/cline_mcp_settings.json`                                                                |
@@ -40,6 +41,7 @@ Verified against add-mcp **2.6.1** on **2026-11-16**: [agent configuration sourc
 - **Cline CLI** uses `$CLINE_DIR/data/settings/cline_mcp_settings.json` when `CLINE_DIR` is set. **Codex** uses `$CODEX_HOME/config.toml` when `CODEX_HOME` is set.
 - On **Windows**, the `~/Library/Application Support` paths above use `%APPDATA%` (default `~/AppData/Roaming`) instead. Goose uses `%APPDATA%/Block/goose/config/config.yaml`. Hermes defaults to `%LOCALAPPDATA%/hermes/config.yaml` (with `~/AppData/Local` as the fallback base).
 - On **Linux**, the `~/Library/Application Support` paths above use `$XDG_CONFIG_HOME` (default `~/.config`) instead; Zed's directory is lowercase `zed`. Goose uses `$XDG_CONFIG_HOME/goose/config.yaml`. On macOS, Goose uses `~/.config/goose/config.yaml` regardless of `XDG_CONFIG_HOME`.
+- **Amp** uses `$XDG_CONFIG_HOME/amp` (default `~/.config/amp`) on every platform, including Windows. In each directory an existing `settings.json` wins over `settings.jsonc`; a new file is `settings.json`.
 - **Kilo Code** uses `$XDG_CONFIG_HOME/kilo` (default `~/.config/kilo`) on every platform, including Windows. **OpenCode** stays under `~/.config/opencode`; **GitHub Copilot CLI** uses `$COPILOT_HOME` (default `~/.copilot`), not `XDG_CONFIG_HOME`.
 - **OpenCode** reuses the first existing project file in this order: `opencode.jsonc`, `opencode.json`, `.opencode/opencode.jsonc`, `.opencode/opencode.json`. If none exists, it creates `opencode.jsonc`. Globally, `.jsonc` wins over `.json`.
 - **Kilo Code** reuses the first existing project file in this order: `.kilo/kilo.jsonc`, `.kilo/kilo.json`, `.kilocode/kilo.jsonc`, `.kilocode/kilo.json`, root `kilo.jsonc`; otherwise it writes root `kilo.json`. Globally, an existing `kilo.jsonc` wins over `kilo.json`.
@@ -53,6 +55,7 @@ All listed agents accept stdio, HTTP, and SSE installs through add-mcp **except 
 
 | Alias                | Resolves to     |
 | -------------------- | --------------- |
+| `ampcode`            | `amp`           |
 | `codeium`, `cascade` | `windsurf`      |
 | `cline-vscode`       | `cline`         |
 | `droid`, `factory`   | `factory-droid` |
@@ -73,6 +76,8 @@ These aliases work with the CLI’s `--agent` flag. SDK `upsertServer` and `remo
 Some agents and editors, like Claude Code, require a restart to load a new MCP server. Others, like Cursor, require you to navigate to the MCP settings page and toggle the new server as enabled.
 
 Kimi Code only loads a project-level `.kimi-code/mcp.json` after you trust the folder in the CLI, so a project install may not take effect until then. Its MCP config is also validated as a whole: if another entry in the file is invalid, Kimi Code disables every MCP server, including a newly added one.
+
+Amp keeps MCP servers under the `amp.mcpServers` key in `settings.json`, next to its other `amp.*` settings; add-mcp edits only that entry and keeps the file's comments. Amp starts servers from a project's `.amp/settings.json` only after you approve them, with `amp mcp approve <name>` or the prompt in Amp. `--timeout` and `--scopes` are dropped for Amp with a warning.
 
 Mastra Code also reads project `.mcp.json`. add-mcp writes `.mastracode/mcp.json` (and `~/.mastracode/mcp.json` globally) so a mixed Claude + Mastra install does not share that file.
 

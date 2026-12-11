@@ -17,7 +17,7 @@ import {
   type YAMLMap,
 } from "yaml";
 import type { ConfigFile } from "../types.js";
-import { getNestedValue } from "./utils.js";
+import { configKeyPath, getNestedValue } from "./utils.js";
 
 /**
  * The YAML version the agent's parser uses, so new strings it would read as
@@ -151,7 +151,7 @@ function getServersNode(
   filePath: string,
   configKey: string,
 ): YAMLMap | null | undefined {
-  const keyPath = configKey.split(".");
+  const keyPath = configKeyPath(configKey);
   const path = [
     doc.contents,
     ...keyPath.map((_, i) => doc.getIn(keyPath.slice(0, i + 1), true)),
@@ -226,7 +226,7 @@ function serversKeyLine(
   source: string,
   configKey: string,
 ): { start: number; end: number; indent: number; line: string } {
-  const keyPath = configKey.split(".");
+  const keyPath = configKeyPath(configKey);
   const parent = (
     keyPath.length > 1 ? doc.getIn(keyPath.slice(0, -1), true) : doc.contents
   ) as YAMLMap;
@@ -262,13 +262,11 @@ function upsertServer(
   const eol = lineEnding(source);
 
   if (servers === undefined) {
-    const nested = configKey
-      .split(".")
-      .reduceRight<
-        Record<string, unknown>
-      >((inner, key) => ({ [key]: inner }), {
-        [name]: entry,
-      });
+    const nested = configKeyPath(configKey).reduceRight<
+      Record<string, unknown>
+    >((inner, key) => ({ [key]: inner }), {
+      [name]: entry,
+    });
     return withTrailingNewline(source, eol) + render(nested, version, eol, 0);
   }
 
@@ -304,12 +302,12 @@ function upsertServer(
 function verifyEdit(
   updated: string,
   filePath: string,
-  keyPath: string[],
+  configKey: string,
   expected: Record<string, unknown>,
   version: YamlVersion,
 ): void {
   const after = parseYamlValue(updated, filePath, version);
-  const servers = getNestedValue(after ?? {}, keyPath.join("."));
+  const servers = getNestedValue(after ?? {}, configKey);
   if (!isDeepStrictEqual(servers, expected)) {
     throw new Error(
       `add-mcp could not edit ${filePath} safely. The file was not changed.`,
@@ -357,7 +355,7 @@ export function removeYamlConfigKey(
     >),
   };
   delete expected[serverName];
-  verifyEdit(updated, filePath, configKey.split("."), expected, version);
+  verifyEdit(updated, filePath, configKey, expected, version);
   writeFileSync(filePath, updated);
 }
 
@@ -373,7 +371,6 @@ export function writeYamlConfig(
   }
 
   const original = existsSync(filePath) ? readFileSync(filePath, "utf-8") : "";
-  const keyPath = configKey.split(".");
   const before = getNestedValue(
     parseYamlValue(original, filePath, version) ?? {},
     configKey,
@@ -389,6 +386,6 @@ export function writeYamlConfig(
     expected[name] = entry;
   }
 
-  verifyEdit(updated, filePath, keyPath, expected, version);
+  verifyEdit(updated, filePath, configKey, expected, version);
   writeFileSync(filePath, updated);
 }

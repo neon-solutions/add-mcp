@@ -6,7 +6,7 @@ import {
   deepMerge,
   dropReplacedServers,
   getNestedValue,
-  jsoncPath,
+  configKeyPath,
   ROOT_CONFIG_KEY,
   isBareServerMap,
   isConfigObject,
@@ -172,7 +172,11 @@ export function writeJsonConfig(
       updatedContent = edit(originalContent, [], mergedConfig);
     } else if (
       (existingServers === undefined || isConfigObject(existingServers)) &&
-      !repeatsAKey(originalContent, jsoncPath(configKey), Object.keys(incoming))
+      !repeatsAKey(
+        originalContent,
+        configKeyPath(configKey),
+        Object.keys(incoming),
+      )
     ) {
       // Set each server at its own path, so the rest of the server map,
       // comments included, keeps its text.
@@ -180,7 +184,7 @@ export function writeJsonConfig(
       for (const [name, entry] of Object.entries(incoming)) {
         updatedContent = edit(
           updatedContent,
-          [...jsoncPath(configKey), name],
+          [...configKeyPath(configKey), name],
           entry,
         );
       }
@@ -190,7 +194,7 @@ export function writeJsonConfig(
       // and agents read the last.
       updatedContent = edit(
         originalContent,
-        jsoncPath(configKey),
+        configKeyPath(configKey),
         getNestedValue(mergedConfig, configKey),
       );
     }
@@ -224,7 +228,7 @@ export function removeJsonConfigKey(
 
   const originalContent = readFileSync(filePath, "utf-8");
   const parsed = parseForEdit(filePath, originalContent);
-  const configKeyPath = jsoncPath(configKey);
+  const serversPath = configKeyPath(configKey);
   const formattingOptions = detectIndent(originalContent);
   const remove = (path: string[], value: unknown) =>
     jsonc.applyEdits(
@@ -239,11 +243,11 @@ export function removeJsonConfigKey(
   ) {
     return;
   }
-  let updatedContent = remove([...configKeyPath, serverName], undefined);
+  let updatedContent = remove([...serversPath, serverName], undefined);
   // jsonc-parser leaves "{ , }" when it removes the only entry of a map with a
   // trailing comma; an empty map is what that remove means.
   if (!parses(updatedContent) && Object.keys(servers).length === 1) {
-    updatedContent = remove(configKeyPath, {});
+    updatedContent = remove(serversPath, {});
   }
   writeChecked(filePath, updatedContent);
 }
@@ -264,7 +268,7 @@ export function setNestedValue(
     return;
   }
 
-  const keys = path.split(".");
+  const keys = configKeyPath(path);
   const lastKey = keys.pop();
 
   if (!lastKey) return;

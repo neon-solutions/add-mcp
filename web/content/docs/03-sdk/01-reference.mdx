@@ -154,6 +154,7 @@ interface InstallResult {
 
 ```ts
 type AgentType =
+  | "amp"
   | "antigravity"
   | "cline"
   | "cline-cli"
@@ -207,7 +208,11 @@ interface InstalledServer {
   agentType: AgentType;
   scope: "local" | "global";
   configPath: string;
-  /** Key in the config file this server was read from. `""` means the file root (a Copilot CLI bare name map). */
+  /**
+   * Key in the config file this server was read from. Dots separate nested keys, and `\.` is a dot
+   * inside one key: Amp reports `amp\.mcpServers` for the top-level `"amp.mcpServers"` key.
+   * `""` means the file root (a Copilot CLI bare name map).
+   */
   configKey: string;
 }
 ```
