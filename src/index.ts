@@ -1880,7 +1880,9 @@ async function main(target: string | undefined, options: Options) {
           lastSelected,
         });
 
-      const selected = await p.multiselect({
+      // clack's Option<AgentType> is a union with one member per agent, and
+      // TypeScript stops matching object literals against unions past 25 members.
+      const selected = await p.multiselect<string>({
         message: "Select agents to install to",
         options: agentChoices,
         required: true,

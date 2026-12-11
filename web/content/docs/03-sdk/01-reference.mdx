@@ -116,7 +116,7 @@ interface McpServerConfig {
   env?: Record<string, string>;
 
   // Capability-gated optional fields
-  timeout?: number; // milliseconds; Claude Code, Factory Droid, Gemini CLI, Grok Build, Hermes Agent, Kilo Code, Kimi Code, Kiro CLI, Pi
+  timeout?: number; // milliseconds; Claude Code, Factory Droid, Gemini CLI, Grok Build, Hermes Agent, Kilo Code, Kimi Code, Kiro CLI, OpenClaw, Pi
   oauthScopes?: string[]; // Cursor, Gemini CLI, Mastra Code
   autoApproveTools?: string[]; // Codex, Claude Code; [] = all tools
   bearerTokenEnv?: string; // fx writes bearer_token_env
@@ -174,6 +174,7 @@ type AgentType =
   | "kiro-cli"
   | "mastracode"
   | "mcporter"
+  | "openclaw"
   | "opencode"
   | "pi"
   | "vscode"

@@ -9,6 +9,7 @@
 import assert from "node:assert";
 import {
   mkdtempSync,
+  readdirSync,
   rmSync,
   existsSync,
   readFileSync,
@@ -19,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildServerConfig,
+  getConfigPath,
   installServer,
   installServerForAgent,
   updateGitignoreWithPaths,
@@ -766,6 +768,208 @@ function withHermesHome<T>(hermesHome: string, fn: () => T): T {
     }
   }
 }
+
+const OPENCLAW_ENV = [
+  "OPENCLAW_HOME",
+  "OPENCLAW_CONFIG_PATH",
+  "OPENCLAW_STATE_DIR",
+  "OPENCLAW_PROFILE",
+] as const;
+
+function withOpenClawEnv<T>(
+  vars: Partial<Record<(typeof OPENCLAW_ENV)[number], string>>,
+  fn: () => T,
+): T {
+  const previous = OPENCLAW_ENV.map(
+    (name) => [name, process.env[name]] as const,
+  );
+  for (const name of OPENCLAW_ENV) {
+    const value = vars[name];
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    for (const [name, value] of previous) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  }
+}
+
+function openClawPath(
+  vars: Partial<Record<(typeof OPENCLAW_ENV)[number], string>>,
+  cwd = "/work",
+): string {
+  return withOpenClawEnv(vars, () =>
+    getConfigPath(agents.openclaw, { local: false, cwd }),
+  );
+}
+
+test("OpenClaw config path follows OpenClaw's environment variables", () => {
+  const openClawHome = createTempDir();
+  const osHome = process.env.HOME ?? "";
+  assert.strictEqual(
+    openClawPath({}),
+    join(osHome, ".openclaw", "openclaw.json"),
+  );
+  assert.strictEqual(
+    openClawPath({ OPENCLAW_HOME: openClawHome }),
+    join(openClawHome, ".openclaw", "openclaw.json"),
+  );
+  for (const unset of ["undefined", "null", "  "]) {
+    assert.strictEqual(
+      openClawPath({ OPENCLAW_HOME: unset }),
+      join(osHome, ".openclaw", "openclaw.json"),
+    );
+  }
+  assert.strictEqual(
+    openClawPath({ OPENCLAW_HOME: openClawHome, OPENCLAW_PROFILE: "Work" }),
+    join(openClawHome, ".openclaw-Work", "openclaw.json"),
+  );
+  for (const none of ["default", "DEFAULT", " "]) {
+    assert.strictEqual(
+      openClawPath({ OPENCLAW_HOME: openClawHome, OPENCLAW_PROFILE: none }),
+      join(openClawHome, ".openclaw", "openclaw.json"),
+    );
+  }
+  assert.strictEqual(
+    openClawPath({
+      OPENCLAW_HOME: openClawHome,
+      OPENCLAW_STATE_DIR: "~/state",
+      OPENCLAW_PROFILE: "work",
+    }),
+    join(openClawHome, "state", "openclaw.json"),
+  );
+  assert.strictEqual(
+    openClawPath({ OPENCLAW_STATE_DIR: "state" }, "/work"),
+    join("/work", "state", "openclaw.json"),
+  );
+  assert.strictEqual(
+    openClawPath({
+      OPENCLAW_HOME: openClawHome,
+      OPENCLAW_CONFIG_PATH: "~/custom.json",
+      OPENCLAW_STATE_DIR: "/elsewhere",
+      OPENCLAW_PROFILE: "work",
+    }),
+    join(openClawHome, "custom.json"),
+  );
+});
+
+test("installServerForAgent - OpenClaw refuses an invalid OPENCLAW_PROFILE and writes nothing", () => {
+  const openClawHome = createTempDir();
+  const result = withOpenClawEnv(
+    { OPENCLAW_HOME: openClawHome, OPENCLAW_PROFILE: "../escape" },
+    () =>
+      installServerForAgent(
+        "example",
+        { type: "http", url: "https://mcp.example.com/mcp" },
+        "openclaw",
+        { local: false, cwd: createTempDir() },
+      ),
+  );
+  assert.strictEqual(result.success, false);
+  assert.match(result.error ?? "", /OPENCLAW_PROFILE "\.\.\/escape"/);
+  assert.deepStrictEqual(readdirSync(openClawHome), []);
+});
+
+test("installServerForAgent - OpenClaw writes mcp.servers and keeps the rest of openclaw.json", () => {
+  const dir = createTempDir();
+  const configPath = join(dir, "openclaw.json");
+  writeFileSync(
+    configPath,
+    '{\n  // gateway\n  "plugins": { "entries": {} },\n  "mcp": { "servers": { "ext": { "url": "https://e.example.com/mcp" } } },\n  "meta": { "lastTouchedVersion": "2026.12.4" },\n}\n',
+  );
+  const options = { local: false, cwd: dir };
+  withOpenClawEnv({ OPENCLAW_CONFIG_PATH: configPath }, () => {
+    const remote = installServerForAgent(
+      "remote",
+      {
+        type: "http",
+        url: "https://mcp.example.com/mcp",
+        headers: { Authorization: "Bearer token" },
+        timeout: 12000,
+        oauthScopes: ["read"],
+      },
+      "openclaw",
+      options,
+    );
+    assert.ok(remote.success);
+    assert.deepStrictEqual(remote.droppedFields, ["scopes"]);
+    assert.ok(
+      installServerForAgent(
+        "legacy",
+        { type: "sse", url: "https://mcp.example.com/sse" },
+        "openclaw",
+        options,
+      ).success,
+    );
+    assert.ok(
+      installServerForAgent(
+        "postgres",
+        {
+          command: "npx",
+          args: ["-y", "mcp-server-postgres"],
+          env: { DATABASE_URL: "postgres://localhost/test" },
+        },
+        "openclaw",
+        options,
+      ).success,
+    );
+  });
+
+  const raw = readFileSync(configPath, "utf-8");
+  assert.ok(raw.includes("// gateway"));
+  const saved = jsonc.parse(raw);
+  assert.deepStrictEqual(saved.plugins, { entries: {} });
+  assert.deepStrictEqual(saved.meta, { lastTouchedVersion: "2026.12.4" });
+  assert.deepStrictEqual(saved.mcp.servers, {
+    ext: { url: "https://e.example.com/mcp" },
+    remote: {
+      url: "https://mcp.example.com/mcp",
+      transport: "streamable-http",
+      headers: { Authorization: "Bearer token" },
+      requestTimeoutMs: 12000,
+    },
+    legacy: { url: "https://mcp.example.com/sse", transport: "sse" },
+    postgres: {
+      command: "npx",
+      args: ["-y", "mcp-server-postgres"],
+      env: { DATABASE_URL: "postgres://localhost/test" },
+    },
+  });
+});
+
+test("installServerForAgent - OpenClaw leaves a file it cannot edit unchanged", () => {
+  const cases = {
+    "a null mcp": '{ "mcp": null }',
+    "a string mcp": '{ "mcp": "off" }',
+    "an array mcp": '{ "mcp": [] }',
+    "JSON5 unquoted keys": "{ mcp: { servers: {} } }",
+  };
+  for (const [label, content] of Object.entries(cases)) {
+    const configPath = join(createTempDir(), "openclaw.json");
+    writeFileSync(configPath, content);
+    const result = withOpenClawEnv({ OPENCLAW_CONFIG_PATH: configPath }, () =>
+      installServerForAgent(
+        "example",
+        { type: "http", url: "https://mcp.example.com/mcp" },
+        "openclaw",
+        { local: false, cwd: createTempDir() },
+      ),
+    );
+    assert.strictEqual(result.success, false, label);
+    assert.ok(result.error?.includes(configPath), `${label}: ${result.error}`);
+    assert.strictEqual(readFileSync(configPath, "utf-8"), content, label);
+  }
+});
 
 test("installServerForAgent - Hermes maps transports and timeout in seconds", () => {
   const hermesHome = createTempDir();

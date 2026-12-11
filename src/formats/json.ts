@@ -94,6 +94,24 @@ function parseForEdit(filePath: string, rawContent: string): ConfigFile {
   return parsed;
 }
 
+/** jsonc.modify cannot add a key under a value that is not an object. */
+function refuseNonObjectParents(
+  filePath: string,
+  config: ConfigFile,
+  configKey: string,
+): void {
+  const path = jsoncPath(configKey);
+  let value: unknown = config;
+  for (const [index, segment] of path.slice(0, -1).entries()) {
+    value = isConfigObject(value) ? value[segment] : undefined;
+    if (value !== undefined && !isConfigObject(value)) {
+      throw new Error(
+        `${filePath} holds a value that is not an object at "${path.slice(0, index + 1).join(".")}", where add-mcp writes MCP servers. add-mcp left the file unchanged.`,
+      );
+    }
+  }
+}
+
 function parses(content: string): boolean {
   const errors: jsonc.ParseError[] = [];
   jsonc.parse(withoutBom(content), errors, { allowTrailingComma: true });
@@ -140,6 +158,7 @@ export function writeJsonConfig(
   if (existsSync(filePath)) {
     originalContent = readFileSync(filePath, "utf-8");
     existingConfig = parseForEdit(filePath, originalContent);
+    refuseNonObjectParents(filePath, existingConfig, configKey);
   }
 
   const replaceDocument =

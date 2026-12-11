@@ -29,6 +29,7 @@ Verified against add-mcp **2.6.1** on **2026-11-16**: [agent configuration sourc
 | Kiro CLI               | `kiro-cli`           | `.kiro/settings/mcp.json`                                                     | `~/.kiro/settings/mcp.json` (shared with the Kiro IDE)                                                          |
 | Mastra Code            | `mastracode`         | `.mastracode/mcp.json`                                                        | `~/.mastracode/mcp.json`                                                                                        |
 | MCPorter               | `mcporter`           | `config/mcporter.json`                                                        | `~/.mcporter/mcporter.json` (or existing `~/.mcporter/mcporter.jsonc`)                                          |
+| OpenClaw               | `openclaw`           | —                                                                             | `~/.openclaw/openclaw.json` (or `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`)               |
 | OpenCode               | `opencode`           | `opencode.jsonc` (or existing `opencode.json` / `.opencode/` config)          | `~/.config/opencode/opencode.jsonc` (or existing `opencode.json`)                                               |
 | Pi                     | `pi`                 | `.pi/mcp.json`                                                                | `$PI_CODING_AGENT_DIR/mcp.json` (defaults to `~/.pi/agent/mcp.json`)                                            |
 | VS Code                | `vscode`             | `.vscode/mcp.json`                                                            | `~/Library/Application Support/Code/User/mcp.json`                                                              |
@@ -43,6 +44,7 @@ Verified against add-mcp **2.6.1** on **2026-11-16**: [agent configuration sourc
 - **Kilo Code** uses `$XDG_CONFIG_HOME/kilo` (default `~/.config/kilo`) on every platform, including Windows. **OpenCode** stays under `~/.config/opencode`; **GitHub Copilot CLI** uses `$COPILOT_HOME` (default `~/.copilot`), not `XDG_CONFIG_HOME`.
 - **OpenCode** reuses the first existing project file in this order: `opencode.jsonc`, `opencode.json`, `.opencode/opencode.jsonc`, `.opencode/opencode.json`. If none exists, it creates `opencode.jsonc`. Globally, `.jsonc` wins over `.json`.
 - **Kilo Code** reuses the first existing project file in this order: `.kilo/kilo.jsonc`, `.kilo/kilo.json`, `.kilocode/kilo.jsonc`, `.kilocode/kilo.json`, root `kilo.jsonc`; otherwise it writes root `kilo.json`. Globally, an existing `kilo.jsonc` wins over `kilo.json`.
+- **OpenClaw** uses `OPENCLAW_CONFIG_PATH` when set, else `$OPENCLAW_STATE_DIR/openclaw.json`, else `~/.openclaw-<profile>/openclaw.json` for `OPENCLAW_PROFILE`, else `~/.openclaw/openclaw.json`. `OPENCLAW_HOME` replaces `~` in each. An invalid `OPENCLAW_PROFILE` fails the OpenClaw install.
 - **MCPorter** prefers an existing global `mcporter.json` over `mcporter.jsonc`; a new file uses `.json`.
 
 ## Transports
@@ -85,6 +87,8 @@ Hermes Agent keeps MCP servers under `mcp_servers` in the same `config.yaml` as 
 Goose and Hermes YAML parse errors report the file, line, column, and error code without quoting file contents. YAML warnings are suppressed in 2.6.1.
 
 fx reads MCP servers only from `~/.fx/mcp.json`. A project file cannot add a server. A running session applies the change with `/mcp reload`.
+
+OpenClaw keeps MCP servers under `mcp.servers` in `openclaw.json`, next to its other settings; add-mcp edits only that entry. OpenClaw parses JSON5. add-mcp edits files with comments and trailing commas, and refuses JSON5-only syntax such as unquoted keys or single quotes, leaving the file unchanged. In a config split with `$include`, add-mcp edits only the main file. A running Gateway reloads the file when it changes.
 
 OpenCode keeps the shape already in the file: `mcp.<name>` on a V1 or empty config, `mcp.servers.<name>` when that native map is already there. In a mixed file, a native entry wins over a legacy entry with the same name. Adding a new name to a mixed file normally writes V1; names that collide with `mcp.servers` or `mcp.timeout` settings use the native map when available. Renames keep the existing map unless the destination collides with those settings ([OpenCode resolver](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/src/opencode-config.ts)).
 

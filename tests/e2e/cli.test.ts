@@ -85,6 +85,10 @@ function runCli(
     "HERMES_HOME",
     "JUNIE_HOME",
     "KIMI_CODE_HOME",
+    "OPENCLAW_CONFIG_PATH",
+    "OPENCLAW_HOME",
+    "OPENCLAW_PROFILE",
+    "OPENCLAW_STATE_DIR",
     "PI_CODING_AGENT_DIR",
   ] as const) {
     if (!(key in extraEnv)) {
@@ -2608,6 +2612,78 @@ test("E2E CLI: Pi global install falls back to ~/.pi/agent", () => {
   assert.strictEqual(server.command, "npx");
   assert.deepStrictEqual(server.args, ["-y", "mcp-server-postgres"]);
   assert.strictEqual("type" in server, false);
+});
+
+test("E2E CLI: OpenClaw installs, lists, and removes in the OPENCLAW_PROFILE config", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  const env = { OPENCLAW_PROFILE: "work" };
+  const configPath = join(homeDir, ".openclaw-work", "openclaw.json");
+  mkdirSync(join(homeDir, ".openclaw-work"));
+  writeFileSync(
+    configPath,
+    JSON.stringify({ gateway: { mode: "local" } }, null, 2),
+  );
+
+  const install = runCli(
+    [
+      "https://mcp.example.com/mcp",
+      "-a",
+      "openclaw",
+      "-y",
+      "--name",
+      "remote",
+      "--timeout",
+      "30000",
+    ],
+    projectDir,
+    homeDir,
+    env,
+  );
+  if (install.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${install.stdout}\nSTDERR:\n${install.stderr}`,
+    );
+  }
+  const saved = JSON.parse(readFileSync(configPath, "utf-8"));
+  assert.deepStrictEqual(saved, {
+    gateway: { mode: "local" },
+    mcp: {
+      servers: {
+        remote: {
+          url: "https://mcp.example.com/mcp",
+          transport: "streamable-http",
+          requestTimeoutMs: 30000,
+        },
+      },
+    },
+  });
+
+  const list = runCli(
+    ["list", "-a", "openclaw", "-g"],
+    projectDir,
+    homeDir,
+    env,
+  );
+  assert.strictEqual(list.status, 0, list.stderr);
+  assert.ok(list.stdout.includes("remote"), list.stdout);
+
+  const remove = runCli(
+    ["remove", "remote", "-a", "openclaw", "-g", "-y"],
+    projectDir,
+    homeDir,
+    env,
+  );
+  if (remove.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${remove.stdout}\nSTDERR:\n${remove.stderr}`,
+    );
+  }
+  const after = JSON.parse(readFileSync(configPath, "utf-8"));
+  assert.deepStrictEqual(after, {
+    gateway: { mode: "local" },
+    mcp: { servers: {} },
+  });
 });
 
 test("E2E CLI: Mastra alias installs into .mastracode/mcp.json", () => {

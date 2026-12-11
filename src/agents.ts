@@ -1,6 +1,6 @@
 import * as p from "@clack/prompts";
 import { homedir } from "os";
-import { basename, dirname, join } from "path";
+import { basename, dirname, join, resolve } from "path";
 import { existsSync, readFileSync } from "fs";
 import * as jsonc from "jsonc-parser";
 import type { AgentConfig, AgentType, McpServerConfig } from "./types.js";
@@ -92,6 +92,59 @@ function getHermesHome(): string {
     );
   }
   return join(root, "profiles", profile);
+}
+
+function openClawEnv(name: string): string | undefined {
+  return process.env[name]?.trim() || undefined;
+}
+
+/** OpenClaw expands a leading `~` against `base` and resolves relative paths against the cwd. */
+function resolveOpenClawPath(raw: string, base: string, cwd: string): string {
+  if (raw === "~" || /^~[\\/]/.test(raw)) {
+    return join(base, raw.slice(1));
+  }
+  return resolve(cwd, raw);
+}
+
+/** `OPENCLAW_HOME` replaces the OS home; OpenClaw treats `undefined` and `null` as unset. */
+function getOpenClawHome(cwd: string): string {
+  const value = openClawEnv("OPENCLAW_HOME");
+  if (!value || value === "undefined" || value === "null") {
+    return home;
+  }
+  return resolveOpenClawPath(value, home, cwd);
+}
+
+const OPENCLAW_PROFILE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+/**
+ * OpenClaw reads `OPENCLAW_CONFIG_PATH`, else `$OPENCLAW_STATE_DIR/openclaw.json`,
+ * else `~/.openclaw-<profile>/openclaw.json` for `OPENCLAW_PROFILE`, else
+ * `~/.openclaw/openclaw.json`.
+ */
+function getOpenClawConfigPath(cwd: string): string {
+  const openClawHome = getOpenClawHome(cwd);
+  const configPath = openClawEnv("OPENCLAW_CONFIG_PATH");
+  if (configPath) {
+    return resolveOpenClawPath(configPath, openClawHome, cwd);
+  }
+  const stateDir = openClawEnv("OPENCLAW_STATE_DIR");
+  if (stateDir) {
+    return join(
+      resolveOpenClawPath(stateDir, openClawHome, cwd),
+      "openclaw.json",
+    );
+  }
+  const profile = openClawEnv("OPENCLAW_PROFILE");
+  if (!profile || profile.toLowerCase() === "default") {
+    return join(openClawHome, ".openclaw", "openclaw.json");
+  }
+  if (!OPENCLAW_PROFILE_NAME.test(profile)) {
+    throw new Error(
+      `OPENCLAW_PROFILE "${profile}" is not a valid OpenClaw profile name. Use 1 to 64 letters, digits, "_", or "-", starting with a letter or digit.`,
+    );
+  }
+  return join(openClawHome, `.openclaw-${profile}`, "openclaw.json");
 }
 
 function getMastraCodeDir(): string {
@@ -629,6 +682,31 @@ function transformMastraCodeConfig(
   }
   if (config.oauthScopes && config.oauthScopes.length > 0) {
     remote.oauth = { scopes: config.oauthScopes };
+  }
+  return remote;
+}
+
+/**
+ * OpenClaw infers stdio from `command` and names the remote transports
+ * `streamable-http` and `sse`, as `openclaw mcp set` writes them.
+ */
+function transformOpenClawConfig(
+  _serverName: string,
+  config: McpServerConfig,
+): unknown {
+  if (!config.url) {
+    return buildStandardLocal(config);
+  }
+
+  const remote: Record<string, unknown> = {
+    url: config.url,
+    transport: config.type === "sse" ? "sse" : "streamable-http",
+  };
+  if (config.headers && Object.keys(config.headers).length > 0) {
+    remote.headers = config.headers;
+  }
+  if (typeof config.timeout === "number") {
+    remote.requestTimeoutMs = config.timeout;
   }
   return remote;
 }
@@ -1355,6 +1433,28 @@ export const agents: Record<AgentType, AgentConfig> = {
     transformConfig: transformStandardConfig,
   },
 
+  openclaw: {
+    name: "openclaw",
+    displayName: "OpenClaw",
+    configPath: join(home, ".openclaw", "openclaw.json"),
+    projectDetectPaths: [],
+    configKey: "mcp.servers",
+    format: "json",
+    supportedTransports: ["stdio", "http", "sse"],
+    supportedFields: ["timeout"],
+    detectGlobalInstall: async () => {
+      try {
+        return existsSync(dirname(getOpenClawConfigPath(process.cwd())));
+      } catch {
+        // An invalid OPENCLAW_PROFILE still counts as installed, so the
+        // install reports the error instead of skipping OpenClaw.
+        return true;
+      }
+    },
+    resolveConfigPath: (_agent, { cwd }) => getOpenClawConfigPath(cwd),
+    transformConfig: transformOpenClawConfig,
+  },
+
   opencode: {
     name: "opencode",
     displayName: "OpenCode",
@@ -1595,7 +1695,9 @@ export async function promptForAgents(
     initialValues = defaultToAll ? validAgents : [];
   }
 
-  const selected = await p.multiselect({
+  // clack's Option<AgentType> is a union with one member per agent, and
+  // TypeScript stops matching object literals against unions past 25 members.
+  const selected = await p.multiselect<string>({
     message,
     options: choices,
     required: true,

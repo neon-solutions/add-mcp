@@ -21,6 +21,7 @@ export type AgentType =
   | "kiro-cli"
   | "mastracode"
   | "mcporter"
+  | "openclaw"
   | "opencode"
   | "pi"
   | "vscode"
