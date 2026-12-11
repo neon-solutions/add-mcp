@@ -53,7 +53,7 @@ if (!process.env.ADD_MCP_TEST_HOME) {
       .filter(Boolean)
       .join(" "),
   });
-  // OpenClaw picks these ahead of OPENCLAW_HOME.
+  // Each of these points OpenClaw away from $OPENCLAW_HOME/.openclaw/openclaw.json.
   for (const name of [
     "OPENCLAW_CONFIG_PATH",
     "OPENCLAW_STATE_DIR",

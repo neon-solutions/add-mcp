@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- add the `openclaw` agent. It installs globally into `mcp.servers` in `openclaw.json`, found the way OpenClaw finds it (`OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`, `OPENCLAW_HOME`, default `~/.openclaw/openclaw.json`); `--timeout` is written as `requestTimeoutMs`.
+- installs into a JSON config whose parent key on the server path is not an object now fail with the file and key named, instead of jsonc-parser's `Can not add index to parent of type null`. The file is left unchanged.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.

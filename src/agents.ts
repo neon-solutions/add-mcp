@@ -106,22 +106,25 @@ function resolveOpenClawPath(raw: string, base: string, cwd: string): string {
   return resolve(cwd, raw);
 }
 
-/** `OPENCLAW_HOME` replaces the OS home; OpenClaw treats `undefined` and `null` as unset. */
+/** OpenClaw treats `undefined` and `null` as unset home directories. */
+function openClawHomeEnv(name: string): string | undefined {
+  const value = openClawEnv(name);
+  return value === "undefined" || value === "null" ? undefined : value;
+}
+
+/**
+ * `OPENCLAW_HOME` replaces the OS home, which OpenClaw takes from `HOME`, then
+ * `USERPROFILE`. Node's `homedir()` prefers `USERPROFILE` on Windows.
+ */
 function getOpenClawHome(cwd: string): string {
-  const value = openClawEnv("OPENCLAW_HOME");
-  if (!value || value === "undefined" || value === "null") {
-    return home;
-  }
-  return resolveOpenClawPath(value, home, cwd);
+  const osHome =
+    openClawHomeEnv("HOME") ?? openClawHomeEnv("USERPROFILE") ?? home;
+  const value = openClawHomeEnv("OPENCLAW_HOME");
+  return value ? resolveOpenClawPath(value, osHome, cwd) : osHome;
 }
 
 const OPENCLAW_PROFILE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
-/**
- * OpenClaw reads `OPENCLAW_CONFIG_PATH`, else `$OPENCLAW_STATE_DIR/openclaw.json`,
- * else `~/.openclaw-<profile>/openclaw.json` for `OPENCLAW_PROFILE`, else
- * `~/.openclaw/openclaw.json`.
- */
 function getOpenClawConfigPath(cwd: string): string {
   const openClawHome = getOpenClawHome(cwd);
   const configPath = openClawEnv("OPENCLAW_CONFIG_PATH");

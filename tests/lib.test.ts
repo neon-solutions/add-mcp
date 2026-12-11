@@ -111,6 +111,20 @@ await test("detectGlobalAgents returns an array of known agents", async () => {
   }
 });
 
+await test("detectGlobalAgents keeps OpenClaw when OPENCLAW_PROFILE is invalid", async () => {
+  const saved = process.env.OPENCLAW_PROFILE;
+  process.env.OPENCLAW_PROFILE = "../escape";
+  try {
+    assert.ok((await detectGlobalAgents()).includes("openclaw"));
+  } finally {
+    if (saved === undefined) {
+      delete process.env.OPENCLAW_PROFILE;
+    } else {
+      process.env.OPENCLAW_PROFILE = saved;
+    }
+  }
+});
+
 await test("upsertServer writes a remote server config", () => {
   const dir = createTempDir();
   const result = upsertServer(

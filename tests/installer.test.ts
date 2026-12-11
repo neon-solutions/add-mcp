@@ -776,14 +776,20 @@ const OPENCLAW_ENV = [
   "OPENCLAW_PROFILE",
 ] as const;
 
-function withOpenClawEnv<T>(
-  vars: Partial<Record<(typeof OPENCLAW_ENV)[number], string>>,
-  fn: () => T,
-): T {
-  const previous = OPENCLAW_ENV.map(
-    (name) => [name, process.env[name]] as const,
-  );
-  for (const name of OPENCLAW_ENV) {
+type OpenClawEnv = Partial<
+  Record<(typeof OPENCLAW_ENV)[number] | "HOME" | "USERPROFILE", string>
+>;
+
+/** Sets every OPENCLAW_* variable, plus HOME and USERPROFILE when `vars` names them. */
+function withOpenClawEnv<T>(vars: OpenClawEnv, fn: () => T): T {
+  const names: (keyof OpenClawEnv)[] = [...OPENCLAW_ENV];
+  for (const name of ["HOME", "USERPROFILE"] as const) {
+    if (name in vars) {
+      names.push(name);
+    }
+  }
+  const previous = names.map((name) => [name, process.env[name]] as const);
+  for (const name of names) {
     const value = vars[name];
     if (value === undefined) {
       delete process.env[name];
@@ -804,10 +810,7 @@ function withOpenClawEnv<T>(
   }
 }
 
-function openClawPath(
-  vars: Partial<Record<(typeof OPENCLAW_ENV)[number], string>>,
-  cwd = "/work",
-): string {
+function openClawPath(vars: OpenClawEnv, cwd = "/work"): string {
   return withOpenClawEnv(vars, () =>
     getConfigPath(agents.openclaw, { local: false, cwd }),
   );
@@ -860,6 +863,32 @@ test("OpenClaw config path follows OpenClaw's environment variables", () => {
       OPENCLAW_PROFILE: "work",
     }),
     join(openClawHome, "custom.json"),
+  );
+});
+
+test("OpenClaw config path takes the OS home from HOME, then USERPROFILE", () => {
+  const profileHome = createTempDir();
+  const unixHome = createTempDir();
+  const fromProfile = join(profileHome, ".openclaw", "openclaw.json");
+  assert.strictEqual(
+    openClawPath({ HOME: undefined, USERPROFILE: profileHome }),
+    fromProfile,
+  );
+  assert.strictEqual(
+    openClawPath({ HOME: "undefined", USERPROFILE: profileHome }),
+    fromProfile,
+  );
+  assert.strictEqual(
+    openClawPath({ HOME: unixHome, USERPROFILE: profileHome }),
+    join(unixHome, ".openclaw", "openclaw.json"),
+  );
+  assert.strictEqual(
+    openClawPath({
+      HOME: undefined,
+      USERPROFILE: profileHome,
+      OPENCLAW_HOME: "~/oc",
+    }),
+    join(profileHome, "oc", ".openclaw", "openclaw.json"),
   );
 });
 
