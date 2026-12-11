@@ -964,14 +964,29 @@ function pickCanonicalName(entries: InstalledServer[]): string {
   return names[0]![0];
 }
 
+// Zed, Goose, OpenCode, and Kilo Code write `{}` where other agents omit the field.
+function emptyRecordToNull(value: unknown): unknown {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === 0
+  ) {
+    return null;
+  }
+  return value;
+}
+
 function extractConflictFields(config: Record<string, unknown>): {
   headers: unknown;
   env: unknown;
   args: unknown;
 } {
   return {
-    headers: config.headers ?? config.http_headers ?? null,
-    env: config.env ?? config.envs ?? config.environment ?? null,
+    headers: emptyRecordToNull(config.headers ?? config.http_headers ?? null),
+    env: emptyRecordToNull(
+      config.env ?? config.envs ?? config.environment ?? null,
+    ),
     args: normalizeStoredCommand(config).args,
   };
 }

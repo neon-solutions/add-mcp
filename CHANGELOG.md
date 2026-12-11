@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- fix `add-mcp sync` reporting `env differs` or `headers differ` for servers that are identical in both agents. Zed, Goose, OpenCode, and Kilo Code write an empty `env`, `envs`, `environment`, or `headers` object where Cursor, Claude Code, Claude Desktop, and VS Code leave the field out, so a second `add-mcp sync -y` skipped the servers the first run had just synced. An empty object and a missing field now count as the same.
 - fix `sync` replacing or deleting servers that share a name with a different server. A rename or addition onto a name that held a different server overwrote it, and a server added under a renamed server's old name was deleted by the rename (on every agent except OpenCode); `sync` exited 0 in both cases. Such renames and additions are now listed under "Skipped (name collisions)" and not written, the rest of the plan still runs, and `sync` exits 1. A server added under a renamed server's old name is kept.
 - add the `openclaw` agent. It installs globally into `mcp.servers` in `openclaw.json`, found the way OpenClaw finds it (`OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`, `OPENCLAW_HOME`, default `~/.openclaw/openclaw.json`); `--timeout` is written as `requestTimeoutMs`.
 - add the `devin` agent for Devin CLI and Devin Local in Devin Desktop. Project installs write `.devin/mcp_config.json` and global installs write `$XDG_CONFIG_HOME/devin/mcp_config.json` (default `~/.config/devin`, `%APPDATA%\devin` on Windows); `--scopes` is written as `oauthScopes`.

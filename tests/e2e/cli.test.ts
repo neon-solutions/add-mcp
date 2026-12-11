@@ -2426,6 +2426,145 @@ test("sync: keeps a Claude Code addition under a name Copilot renamed away in a 
   );
 });
 
+function assertSyncIsIdempotent(
+  args: string[],
+  projectDir: string,
+  homeDir: string,
+): void {
+  const first = runCli(args, projectDir, homeDir);
+  const firstOutput = `${first.stdout}\n${first.stderr}`;
+  assert.strictEqual(first.status, 0, firstOutput);
+  assert.match(firstOutput, /Synced \d+ servers? across/);
+  assert.doesNotMatch(firstOutput, /Skipped|differ/);
+
+  const second = runCli(args, projectDir, homeDir);
+  const secondOutput = `${second.stdout}\n${second.stderr}`;
+  assert.strictEqual(second.status, 0, secondOutput);
+  assert.doesNotMatch(secondOutput, /Skipped|differ/);
+  assert.match(secondOutput, /All servers are already in sync/);
+}
+
+test("sync: Cursor and Zed stay in sync on a second run (empty env and headers)", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+
+  mkdirSync(join(projectDir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(projectDir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        neon: { command: "npx", args: ["-y", "@neon/mcp"] },
+        remote: { url: "https://mcp.example.com/mcp" },
+      },
+    }),
+  );
+  mkdirSync(join(projectDir, ".zed"), { recursive: true });
+  writeFileSync(
+    join(projectDir, ".zed", "settings.json"),
+    JSON.stringify({
+      context_servers: {
+        other: {
+          source: "custom",
+          command: "npx",
+          args: ["-y", "@other/mcp"],
+          env: {},
+        },
+      },
+    }),
+  );
+
+  assertSyncIsIdempotent(["sync", "-y"], projectDir, homeDir);
+});
+
+test("sync: Cursor and OpenCode stay in sync on a second run (empty environment)", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+
+  mkdirSync(join(projectDir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(projectDir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: { neon: { command: "npx", args: ["-y", "@neon/mcp"] } },
+    }),
+  );
+  writeFileSync(join(projectDir, "opencode.jsonc"), "{}");
+
+  assertSyncIsIdempotent(["sync", "-y"], projectDir, homeDir);
+});
+
+test("sync: Claude Desktop and Goose stay in sync on a second global run", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+
+  const desktopPath = claudeDesktopConfigPath(homeDir);
+  mkdirSync(dirname(desktopPath), { recursive: true });
+  writeFileSync(
+    desktopPath,
+    JSON.stringify({
+      mcpServers: {
+        neon: { command: "npx", args: ["-y", "@neon/mcp"] },
+        remote: { url: "https://mcp.example.com/mcp" },
+      },
+    }),
+  );
+  const goosePath = join(homeDir, ".config", "goose", "config.yaml");
+  mkdirSync(dirname(goosePath), { recursive: true });
+  writeFileSync(goosePath, "extensions: {}\n");
+
+  assertSyncIsIdempotent(["sync", "-g", "-y"], projectDir, homeDir);
+});
+
+test("sync: empty env and headers still conflict with non-empty ones", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+
+  mkdirSync(join(projectDir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(projectDir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        neon: {
+          command: "npx",
+          args: ["-y", "@neon/mcp"],
+          env: { NEON_REGION: "us-east-2" },
+        },
+        remote: {
+          url: "https://mcp.example.com/mcp",
+          headers: { "X-Region": "us-east-2" },
+        },
+      },
+    }),
+  );
+  mkdirSync(join(projectDir, ".zed"), { recursive: true });
+  writeFileSync(
+    join(projectDir, ".zed", "settings.json"),
+    JSON.stringify({
+      context_servers: {
+        neon: {
+          source: "custom",
+          command: "npx",
+          args: ["-y", "@neon/mcp"],
+          env: {},
+        },
+        remote: {
+          source: "custom",
+          type: "http",
+          url: "https://mcp.example.com/mcp",
+          headers: {},
+        },
+      },
+    }),
+  );
+
+  const result = runCli(["sync", "-y"], projectDir, homeDir);
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.match(output, /@neon\/mcp: env differs between Cursor and Zed/);
+  assert.match(
+    output,
+    /https:\/\/mcp\.example\.com\/mcp: headers differ between Cursor and Zed/,
+  );
+});
+
 test("E2E CLI: Copilot CLI global install writes ~/.copilot even when XDG_CONFIG_HOME is set", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();
