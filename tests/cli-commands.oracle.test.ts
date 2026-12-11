@@ -211,6 +211,9 @@ oracleProperty({
       const addedEntry = listedMid[0]?.servers.find(
         (s) => s.serverName === plan.serverName,
       );
+      const keepMid = listedMid[0]?.servers.find(
+        (s) => s.serverName === "keep-sibling",
+      );
       const cfg = (addedEntry?.config ?? {}) as Record<string, unknown>;
       const valuePreserved = plan.remote
         ? (cfg.headers as Record<string, string> | undefined)?.[
@@ -230,6 +233,9 @@ oracleProperty({
       const namesAfter = (listedAfter[0]?.servers ?? []).map(
         (s) => s.serverName,
       );
+      const keepAfter = listedAfter[0]?.servers.find(
+        (s) => s.serverName === "keep-sibling",
+      );
       const rawAfter = JSON.parse(readFileSync(configPath, "utf-8")) as Record<
         string,
         unknown
@@ -244,7 +250,11 @@ oracleProperty({
         removeCode: rmRes.code,
         afterRemoveEmpty: !namesAfter.includes(plan.serverName),
         invalidAgentNonZero: badAgent.code !== 0,
-        keepServerIntact: namesAfter.includes("keep-sibling"),
+        keepServerIntact:
+          (keepMid?.config as Record<string, unknown> | undefined)?.url ===
+            "https://keep.example/mcp" &&
+          (keepAfter?.config as Record<string, unknown> | undefined)?.url ===
+            "https://keep.example/mcp",
         unrelatedKeyKept: rawAfter.unrelatedKey === "preserve-me",
         agent: plan.agent,
       });
@@ -278,6 +288,23 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   valuePreserved: false,
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "sibling server URL altered while name remains",
+      law: "C1 CLI add/list/remove",
+      history: { constructed: "remote add with colon header on cursor" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "cli"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  keepServerIntact: false,
                 },
               }
             : o,
@@ -344,7 +371,11 @@ oracleProperty({
   model: () => ({
     sync1Code: 0,
     sync2Code: 0,
+    afterSync1AgentAIds: ["@oracle/local-b", "https://alpha.oracle.test/mcp"],
+    afterSync1AgentBIds: ["@oracle/local-b", "https://alpha.oracle.test/mcp"],
+    secondRunAlreadyInSync: true,
     noConflictsOnSecondRun: true,
+    secondRunFilesUnchanged: true,
     agentAIds: ["@oracle/local-b", "https://alpha.oracle.test/mcp"],
     agentBIds: ["@oracle/local-b", "https://alpha.oracle.test/mcp"],
     headersSyncedToB: true,
@@ -387,17 +418,38 @@ oracleProperty({
         { local: true, cwd },
       );
 
+      const agentAPath =
+        plan.agentA === "cursor"
+          ? join(cwd, ".cursor", "mcp.json")
+          : join(cwd, ".mcp.json");
+      const agentBPath =
+        plan.agentB === "vscode"
+          ? join(cwd, ".vscode", "mcp.json")
+          : join(cwd, ".grok", "config.toml");
+
       const s1 = runCli(["sync", "-y"], cwd);
+      const listedAfterSync1 = await listInstalledServers({
+        agents: [plan.agentA, plan.agentB],
+        cwd,
+      });
+      const idsFrom = (
+        res: Awaited<ReturnType<typeof listInstalledServers>>,
+        agent: string,
+      ) =>
+        (res.find((a) => a.agentType === agent)?.servers ?? [])
+          .map((s) => s.identity)
+          .sort();
+      const rawABeforeSecond = readFileSync(agentAPath, "utf-8");
+      const rawBBeforeSecond = readFileSync(agentBPath, "utf-8");
+
       const s2 = runCli(["sync", "-y"], cwd);
+      const rawAAfterSecond = readFileSync(agentAPath, "utf-8");
+      const rawBAfterSecond = readFileSync(agentBPath, "utf-8");
 
       const listed = await listInstalledServers({
         agents: [plan.agentA, plan.agentB],
         cwd,
       });
-      const idsFor = (agent: string) =>
-        (listed.find((a) => a.agentType === agent)?.servers ?? [])
-          .map((s) => s.identity)
-          .sort();
 
       const agentBAlpha = (
         listed.find((a) => a.agentType === plan.agentB)?.servers ?? []
@@ -408,21 +460,22 @@ oracleProperty({
           )
         : true;
 
-      const agentAPath =
-        plan.agentA === "cursor"
-          ? join(cwd, ".cursor", "mcp.json")
-          : join(cwd, ".mcp.json");
-      const rawA = JSON.parse(readFileSync(agentAPath, "utf-8")) as Record<
-        string,
-        unknown
-      >;
+      const rawA = JSON.parse(rawAAfterSecond) as Record<string, unknown>;
 
       observe("sync", {
         sync1Code: s1.code,
         sync2Code: s2.code,
+        afterSync1AgentAIds: idsFrom(listedAfterSync1, plan.agentA),
+        afterSync1AgentBIds: idsFrom(listedAfterSync1, plan.agentB),
+        secondRunAlreadyInSync: s2.output.includes(
+          "All servers are already in sync",
+        ),
         noConflictsOnSecondRun: !s2.output.includes("Skipped (conflicts)"),
-        agentAIds: idsFor(plan.agentA),
-        agentBIds: idsFor(plan.agentB),
+        secondRunFilesUnchanged:
+          rawAAfterSecond === rawABeforeSecond &&
+          rawBAfterSecond === rawBBeforeSecond,
+        agentAIds: idsFrom(listed, plan.agentA),
+        agentBIds: idsFrom(listed, plan.agentB),
         headersSyncedToB,
         unrelatedKeyKept: rawA.unrelated === "keep-me",
       });
@@ -456,6 +509,23 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   noConflictsOnSecondRun: false,
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "first sync converges only one direction",
+      law: "C2 CLI sync convergence and idempotency",
+      history: { constructed: "cursor and vscode sync with headers" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "sync"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  afterSync1AgentBIds: ["@oracle/local-b"],
                 },
               }
             : o,

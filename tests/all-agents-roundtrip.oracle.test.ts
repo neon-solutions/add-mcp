@@ -10,8 +10,9 @@ Laws:
   sibling server and extra headers/env values, computes the canonical `identity`,
   and returns `removed: true` on the first remove and `removed: false` on the
   second.
-- A2, GitHub Copilot CLI folds bare root server maps into `mcpServers` and
-  rewrites JSONC to strict JSON.
+- A2, GitHub Copilot CLI preserves bare-root and `mcpServers` project config
+  layouts without losing existing server configs and rewrites JSONC to strict
+  JSON.
 - A3, Claude Code `autoApproveTools` merges permissions into
   `.claude/settings.local.json` idempotently while keeping unrelated settings.
 
@@ -236,7 +237,7 @@ oracleProperty({
     ...(plan.withExtra ? [RT_STATES.withExtra] : []),
   ],
   driver: async (plan: RtPlan, observe) => {
-    const cwd = mkdtempSync(join(tmpdir(), "add-mcp-all25-oracle-"));
+    const cwd = mkdtempSync(join(tmpdir(), "add-mcp-all-agents-oracle-"));
     const opts = plan.useLocal
       ? ({ local: true, cwd } as const)
       : ({ local: false } as const);
@@ -301,7 +302,10 @@ oracleProperty({
         afterUpdate: pick(list2),
         extrasOk:
           extraPresent(list1, plan.serverA, "val-a") &&
-          extraPresent(list2, plan.serverA, "val-updated"),
+          extraPresent(list1, plan.serverB, "val-b") &&
+          extraPresent(list2, plan.serverA, "val-updated") &&
+          extraPresent(list2, plan.serverB, "val-b") &&
+          extraPresent(list3, plan.serverB, "val-b"),
         rm1: { success: rm1.success, removed: rm1.removed },
         rm2: { success: rm2.success, removed: rm2.removed },
         afterRemove: pick(list3),
@@ -352,10 +356,27 @@ oracleProperty({
             : o,
         ),
     },
+    {
+      name: "sibling extras dropped during update or remove",
+      law: "A1 all supported agents round-trip",
+      history: { constructed: "cursor round-trip" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "lifecycle"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  extrasOk: false,
+                },
+              }
+            : o,
+        ),
+    },
   ],
 });
 
-// A2: Copilot CLI bare-root folding & strict JSON rewrite
+// A2: Copilot CLI bare-root layout preservation & strict JSON rewrite
 interface CopilotHistory {
   readonly bareRoot: boolean;
   readonly hasComment: boolean;
@@ -363,21 +384,21 @@ interface CopilotHistory {
 }
 
 const COPILOT_STATES = {
-  bareRoot: "bare root server map folded into mcpServers",
+  bareRoot: "bare root server map layout preserved",
   commented: "JSONC comments stripped to strict JSON",
 } as const;
 
 oracleProperty({
-  id: "A2 Copilot CLI folds bare root maps and produces strict JSON",
+  id: "A2 Copilot CLI preserves root layout and produces strict JSON",
   owns: [
     "src/installer.ts#rewriteCopilotCliConfig",
     "src/formats/json.ts#rewriteJsoncAsJson",
   ],
   law: {
     statement:
-      "When writing a GitHub Copilot CLI project config (.mcp.json) that starts with a bare root server map or JSONC comments, upsertServer folds existing root servers into mcpServers without losing them, and rewriteCopilotCliConfig leaves strict JSON parseable by JSON.parse.",
+      "When writing a GitHub Copilot CLI project config (.mcp.json) that starts with a bare root server map or mcpServers map (with or without JSONC comments), upsertServer preserves the existing layout (bare-root stays bare-root without creating mcpServers) and existing server configs, and rewriteCopilotCliConfig leaves strict JSON parseable by JSON.parse.",
     authority:
-      "src/formats/json.ts#WriteJsonConfigOptions.foldBareServerMap and src/installer.ts#rewriteCopilotCliConfig.",
+      "tests/lib.test.ts GitHub Copilot CLI bare-root tests and src/installer.ts#rewriteCopilotCliConfig.",
     limits: "Valid JSON/JSONC without UTF-8 BOM (see issue #158).",
   },
   histories: {
@@ -400,7 +421,13 @@ oracleProperty({
     ],
   },
   resolve: (h) => h,
-  model: (h) => ({ expectedNames: ["existing", h.newName].sort() }),
+  model: (h) => ({
+    bareRootPreserved: h.bareRoot,
+    servers: [
+      ["existing", "https://existing.example/mcp"],
+      [h.newName, "https://new.example/mcp"],
+    ].sort(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0)),
+  }),
   reached: (h) => [
     ...(h.bareRoot ? [COPILOT_STATES.bareRoot] : []),
     ...(h.hasComment ? [COPILOT_STATES.commented] : []),
@@ -424,18 +451,43 @@ oracleProperty({
 
       const raw = readFileSync(mcpPath, "utf-8");
       let strictJsonOk = false;
+      let written: Record<string, unknown> | undefined;
       try {
-        JSON.parse(raw);
+        written = JSON.parse(raw) as Record<string, unknown>;
         strictJsonOk = true;
       } catch {
         strictJsonOk = false;
       }
+      const bareRootPreserved =
+        written !== undefined && written.mcpServers === undefined;
+      const mapObj = (bareRootPreserved ? written : written?.mcpServers) as
+        | Record<string, Record<string, unknown>>
+        | undefined;
+      const servers = Object.entries(mapObj ?? {})
+        .map(([k, v]) => [k, String(v?.url ?? "")] as const)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
       const listed = await listInstalledServers({
         agents: ["github-copilot-cli"],
         cwd,
       });
-      const keys = (listed[0]?.servers ?? []).map((s) => s.serverName).sort();
-      observe("copilot", { success: res.success, strictJsonOk, keys });
+      const listedServers = (listed[0]?.servers ?? [])
+        .map(
+          (s) =>
+            [
+              s.serverName,
+              String((s.config as Record<string, unknown>)?.url ?? ""),
+            ] as const,
+        )
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+      observe("copilot", {
+        success: res.success,
+        strictJsonOk,
+        bareRootPreserved,
+        servers,
+        listedServers,
+      });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -446,21 +498,23 @@ oracleProperty({
     return (
       differs(
         "copilot strict json",
-        "A2 Copilot CLI folding and strict JSON",
+        "A2 Copilot CLI layout preservation and strict JSON",
         actual,
         {
           success: true,
           strictJsonOk: true,
-          keys: expected.expectedNames,
+          bareRootPreserved: expected.bareRootPreserved,
+          servers: expected.servers,
+          listedServers: expected.servers,
         },
-        "Copilot CLI config lost existing server or is not strict JSON",
+        "Copilot CLI config lost existing server/layout or is not strict JSON",
       ) ?? pass
     );
   },
   calibrations: [
     {
-      name: "bare root server dropped on fold",
-      law: "A2 Copilot CLI folding and strict JSON",
+      name: "existing server URL overwritten",
+      law: "A2 Copilot CLI layout preservation and strict JSON",
       history: { constructed: "bare root map with JSONC comment" },
       corrupt: (trace) =>
         trace.map((o) =>
@@ -469,7 +523,27 @@ oracleProperty({
                 checkpoint: o.checkpoint,
                 value: {
                   ...(o.value as Record<string, unknown>),
-                  keys: ["neon"],
+                  servers: [
+                    ["existing", "https://corrupted.example/mcp"],
+                    ["neon", "https://new.example/mcp"],
+                  ],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "bare root unexpectedly wrapped in mcpServers",
+      law: "A2 Copilot CLI layout preservation and strict JSON",
+      history: { constructed: "bare root map with JSONC comment" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "copilot"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  bareRootPreserved: false,
                 },
               }
             : o,

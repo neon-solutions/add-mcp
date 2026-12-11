@@ -8,9 +8,9 @@ Laws:
   exhaustive, mutually-exclusive remote/local partition and non-empty inferredName.
 - P2, `findTemplateVars`, `hasTemplateVars`, `resolveTemplates`,
   `resolveRecordTemplates`, `resolveArrayTemplates`, and
-  `substituteTemplatePlaceholders` agree on variable presence, prompt each
-  distinct variable once in occurrence order, substitute literal values cleanly,
-  and abort cleanly with `cancelled: true` on symbol cancel.
+  `substituteTemplatePlaceholders` agree on variable presence, return variable
+  names in occurrence order, substitute literal values cleanly, and abort
+  cleanly with `cancelled: true` on symbol cancel.
 - P3, `definitionsFromPackage`, `buildPackageArgumentsArgvNonInteractive`, and
   `buildPackageArgumentsArgvInteractive` emit normalized flags for named args,
   split repeated positionals on commas, expand templates or emit
@@ -65,6 +65,7 @@ import {
 import { resolveServerName, resolveTemplateUrl, toEntry } from "../src/find.js";
 import { isBearerTokenEnvName, isPrototypeMemberName } from "../src/schema.js";
 import {
+  DEFAULT_FIND_REGISTRY_LABEL,
   DEFAULT_FIND_REGISTRY_URL,
   LEGACY_FIND_REGISTRY_URL,
   getFindRegistries,
@@ -277,7 +278,7 @@ function buildTemplateInput(h: TemplateHistory) {
 }
 
 oracleProperty({
-  id: "P2 templates detect distinct variables accurately and substitute or cancel cleanly",
+  id: "P2 templates detect variables accurately and substitute or cancel cleanly",
   owns: [
     "src/template.ts#findTemplateVars",
     "src/template.ts#hasTemplateVars",
@@ -288,7 +289,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      "hasTemplateVars agrees with findTemplateVars.length > 0; findTemplateVars returns distinct variable names in occurrence order; resolveTemplates, resolveRecordTemplates, and resolveArrayTemplates substitute literal values or abort cleanly with cancelled: true and original values on symbol cancel; substituteTemplatePlaceholders replaces every placeholder with the literal replacement.",
+      "hasTemplateVars agrees with findTemplateVars.length > 0; findTemplateVars returns variable names in occurrence order; resolveTemplates, resolveRecordTemplates, and resolveArrayTemplates substitute literal values or abort cleanly with cancelled: true and original values on symbol cancel; substituteTemplatePlaceholders replaces every placeholder with the literal replacement.",
     authority: "tests/template.test.ts and src/template.ts.",
     limits:
       "Uses distinct variables and replacement values without '$' or '${...}' (bugs tracked in issue #156, including duplicate prompts on repeated variables).",
@@ -351,7 +352,7 @@ oracleProperty({
     prompted: plan.willCancel ? [plan.vars[0]!] : [...plan.vars],
     resolved: plan.expectedOutput,
     cancelled: plan.willCancel,
-    recordResolved: plan.expectedOutput,
+    recordResolved: { k: plan.expectedOutput },
     recordCancelled: plan.willCancel,
     arrayResolved: [plan.expectedOutput],
     arrayCancelled: plan.willCancel,
@@ -386,7 +387,7 @@ oracleProperty({
         prompted,
         resolved: res.resolved,
         cancelled: res.cancelled,
-        recordResolved: recRes.resolved.k,
+        recordResolved: recRes.resolved,
         recordCancelled: recRes.cancelled,
         arrayResolved: arrRes.resolved,
         arrayCancelled: arrRes.cancelled,
@@ -826,8 +827,14 @@ const REAL_REGISTRY_SAMPLE: ReadonlyArray<unknown> = (() => {
   return raw.slice(0, 50);
 })();
 
+const EXPECTED_DOMAIN_PREFIX: Readonly<Record<string, string>> = {
+  "io.neon": "io-neon",
+  "dev.stripe": "dev-stripe",
+  "ai.supabase": "ai-supabase",
+};
+
 oracleProperty({
-  id: "P4 find helpers produce non-empty server names and substitute template URLs",
+  id: "P4 find helpers produce expected server slugs and substitute template URLs",
   owns: [
     "src/find.ts#toEntry",
     "src/find.ts#resolveServerName",
@@ -835,7 +842,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      "resolveServerName produces a non-empty lowercase slug, resolveTemplateUrl substitutes own keys from values, and real registry.json entries parse cleanly via toEntry.",
+      "resolveServerName derives the expected lowercase hyphenated slug from domain and server name, resolveTemplateUrl substitutes own keys from values, and real registry.json entries parse cleanly via toEntry.",
     authority: "tests/find.test.ts and src/find.ts.",
     limits:
       "Excludes server names containing the 'com' substring inside words and Object.prototype template keys (tracked in issue #161).",
@@ -869,7 +876,7 @@ oracleProperty({
   model: (h) => ({
     expectedUrl: `https://${h.varVal}.example.test/mcp`,
     allValidRegistryEntries: true,
-    hasName: true,
+    resolvedName: `${EXPECTED_DOMAIN_PREFIX[h.domain]}-${h.slug}`,
   }),
   reached: () => [P4_STATES.resolvedUrl, P4_STATES.registryChecked],
   driver: async (plan, observe) => {
@@ -897,13 +904,12 @@ oracleProperty({
           ? (item as { server: Record<string, unknown> })
           : { server: item as Record<string, unknown> },
       );
-      return e !== null && resolveServerName(e).length > 0;
+      return e !== null;
     });
     observe("find", {
       expectedUrl: resolvedUrl,
       allValidRegistryEntries,
-      hasName:
-        resolvedName.length > 0 && resolvedName === resolvedName.toLowerCase(),
+      resolvedName,
     });
   },
   timeout: TIMEOUT,
@@ -934,6 +940,25 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   expectedUrl: "https://{region}.example.test/mcp",
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "resolveServerName collapses to fallback 'server'",
+      law: "P4 find helpers",
+      history: {
+        constructed: "substitute template URL and validate registry sample",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "find"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  resolvedName: "server",
                 },
               }
             : o,
@@ -1019,12 +1044,22 @@ oracleProperty({
     protoGuardOk: true,
     envGuardOk: true,
     agents: [...h.agents],
-    registryUrls:
+    registries:
       h.registryMode === "empty"
         ? []
         : h.registryMode === "custom"
-          ? ["https://registry.example.test/v0/servers"]
-          : [DEFAULT_FIND_REGISTRY_URL],
+          ? [
+              {
+                url: "https://registry.example.test/v0/servers",
+                label: "custom",
+              },
+            ]
+          : [
+              {
+                url: DEFAULT_FIND_REGISTRY_URL,
+                label: DEFAULT_FIND_REGISTRY_LABEL,
+              },
+            ],
   }),
   reached: (h) => [
     P5_STATES.selectedAgents,
@@ -1073,7 +1108,7 @@ oracleProperty({
         protoGuardOk,
         envGuardOk,
         agents: gotAgents,
-        registryUrls: regs.map((r) => r.url),
+        registries: regs,
       });
     } finally {
       if (prevXdg === undefined) {
@@ -1110,6 +1145,25 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   agents: [],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "custom registry label dropped on round-trip",
+      law: "P5 schema guards and config round-trip",
+      history: { constructed: "custom registry with selected agents" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "cfg"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  registries: [
+                    { url: "https://registry.example.test/v0/servers" },
+                  ],
                 },
               }
             : o,

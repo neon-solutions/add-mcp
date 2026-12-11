@@ -453,50 +453,43 @@ function checkSteps(
     }
 
     const parsed = rec.parsed ?? {};
-    const restActual = plan.rest.map(([k]) => [k, parsed[k]] as const);
-    const restDiff = differs(
-      `step ${i} unrelated keys`,
-      lawName,
-      restActual,
-      plan.rest,
-      "unrelated top-level YAML keys changed",
+    const expectedServersObj = Object.fromEntries(
+      exp.servers.map(([k, url]) => [k, { url }]),
     );
-    if (restDiff) return restDiff;
-
-    const mapVal = parsed[plan.configKey];
-    const actualServers: Array<readonly [string, string]> =
-      mapVal && typeof mapVal === "object" && !Array.isArray(mapVal)
-        ? Object.entries(mapVal as Record<string, unknown>)
-            .map(([k, v]) => {
-              const url =
-                v && typeof v === "object" && "url" in v
-                  ? String((v as Record<string, unknown>).url)
-                  : "";
-              return [k, url] as const;
-            })
-            .sort(byKey)
-        : [];
-
-    const srvDiff = differs(
-      `step ${i} servers`,
-      lawName,
-      actualServers,
-      exp.servers,
-      "YAML server map does not match expected servers",
+    const expectedBaseDoc = Object.fromEntries(plan.rest);
+    const hasConfigKey = Object.prototype.hasOwnProperty.call(
+      parsed,
+      plan.configKey,
     );
-    if (srvDiff) return srvDiff;
+    const expectedDoc =
+      exp.servers.length === 0 && !hasConfigKey
+        ? expectedBaseDoc
+        : { ...expectedBaseDoc, [plan.configKey]: expectedServersObj };
 
-    const readMap = rec.readBack?.[plan.configKey];
-    const readNames =
-      readMap && typeof readMap === "object" && !Array.isArray(readMap)
-        ? Object.keys(readMap as Record<string, unknown>).sort()
-        : [];
+    const docDiff = differs(
+      `step ${i} document`,
+      lawName,
+      parsed,
+      expectedDoc,
+      "parsed YAML document does not match expected keys and servers",
+    );
+    if (docDiff) return docDiff;
+
+    const readBack = rec.readBack ?? {};
+    const readHasConfigKey = Object.prototype.hasOwnProperty.call(
+      readBack,
+      plan.configKey,
+    );
+    const expectedReadDoc =
+      exp.servers.length === 0 && !readHasConfigKey
+        ? expectedBaseDoc
+        : { ...expectedBaseDoc, [plan.configKey]: expectedServersObj };
     const readDiff = differs(
       `step ${i} readYamlConfig`,
       lawName,
-      readNames,
-      exp.servers.map(([k]) => k),
-      "readYamlConfig disagrees with parsed YAML server keys",
+      readBack,
+      expectedReadDoc,
+      "readYamlConfig disagrees with expected YAML document",
     );
     if (readDiff) return readDiff;
 
@@ -642,7 +635,7 @@ const replaceStep = (
 const RUNS = { runs: 20, fixedSeeds: [20261210], bases: 1 } as const;
 const TIMEOUT = 30_000;
 const LIMITS =
-  "Excludes known bugs tracked in issue #157: document-end markers (...), next-line empty maps (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean keys (on/yes/no/off/true/false), and removing the last server when an indented comment sits inside the map.";
+  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs.";
 
 oracleProperty({
   id: "Y1 YAML upsert keeps unrelated data and comments",
@@ -686,6 +679,33 @@ oracleProperty({
           "YAML 1.2 upsert into empty inline map with outside comments",
       },
       corrupt: (trace) => replaceStep(trace, (s) => ({ ...s, markers: [] })),
+    },
+    {
+      name: "readYamlConfig mutates server URL while keeping name",
+      law: "Y1 YAML upsert keeps unrelated data and comments",
+      history: {
+        constructed: "YAML 1.1 upsert into missing file",
+      },
+      corrupt: (trace) =>
+        replaceStep(trace, (s) => ({
+          ...s,
+          readBack: {
+            ...(s.readBack ?? {}),
+            mcp_servers: { neon: { url: "https://corrupted.example/mcp" } },
+          },
+        })),
+    },
+    {
+      name: "unexpected top-level key added to YAML document",
+      law: "Y1 YAML upsert keeps unrelated data and comments",
+      history: {
+        constructed: "YAML 1.1 upsert into missing file",
+      },
+      corrupt: (trace) =>
+        replaceStep(trace, (s) => ({
+          ...s,
+          parsed: { ...(s.parsed ?? {}), strayKey: true },
+        })),
     },
   ],
 });

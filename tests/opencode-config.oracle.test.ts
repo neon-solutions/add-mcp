@@ -179,20 +179,48 @@ function resolve(h: History): Plan {
   };
 }
 
+type OpenCodeEntry =
+  | { readonly type: "remote"; readonly url: string }
+  | { readonly type: "local"; readonly command: ReadonlyArray<string> };
+
+function stepToOpenCodeEntry(step: Step): OpenCodeEntry {
+  return step.remote
+    ? {
+        type: "remote",
+        url: step.target.startsWith("http")
+          ? step.target
+          : "https://mcp.neon.tech/mcp",
+      }
+    : { type: "local", command: ["npx", "-y", "@neon/mcp"] };
+}
+
 function model(plan: Plan) {
-  const names = new Set(plan.startNames);
+  const entries = new Map<string, OpenCodeEntry>();
+  if (plan.startNames.includes("keep")) {
+    entries.set("keep", { type: "remote", url: "https://keep.example/mcp" });
+  }
+  if (plan.startNames.includes("servers")) {
+    entries.set("servers", {
+      type: "remote",
+      url: "https://servers.example/mcp",
+    });
+  }
   let fileExists = plan.startText !== null;
   return {
     steps: plan.steps.map((step) => {
       if (step.kind === "upsert") {
-        names.add(step.name);
+        entries.set(step.name, stepToOpenCodeEntry(step));
         fileExists = true;
       } else {
-        names.delete(step.name);
+        entries.delete(step.name);
       }
+      const sortedEntries = [...entries.entries()].sort(([a], [b]) =>
+        a < b ? -1 : a > b ? 1 : 0,
+      );
       return {
         fileExists,
-        names: [...names].sort(),
+        names: sortedEntries.map(([name]) => name),
+        entries: sortedEntries,
         layout: plan.expectedLayout,
         commentMarker: plan.commentMarker,
       };
@@ -240,10 +268,28 @@ interface StepObs {
   readonly removed?: boolean;
   readonly fileExists: boolean;
   readonly layout: Layout | null;
+  readonly v2ServerNames: ReadonlyArray<string>;
+  readonly v2StrayTopLevelNames: ReadonlyArray<string>;
+  readonly v1ServerNames: ReadonlyArray<string>;
   readonly theme: unknown;
   readonly hasMarker: boolean;
   readonly listedNames: ReadonlyArray<string>;
+  readonly listedEntries: ReadonlyArray<readonly [string, OpenCodeEntry]>;
   readonly listError?: string;
+}
+
+function normalizeListedEntry(
+  rawConfig: Record<string, unknown>,
+): OpenCodeEntry {
+  if (rawConfig.type === "remote") {
+    return { type: "remote", url: String(rawConfig.url ?? "") };
+  }
+  return {
+    type: "local",
+    command: Array.isArray(rawConfig.command)
+      ? rawConfig.command.map(String)
+      : [],
+  };
 }
 
 async function driver(
@@ -277,6 +323,9 @@ async function driver(
       const activePath = res.path || startPath;
       const fileExists = existsSync(activePath);
       let layout: Layout | null = null;
+      let v2ServerNames: ReadonlyArray<string> = [];
+      let v2StrayTopLevelNames: ReadonlyArray<string> = [];
+      let v1ServerNames: ReadonlyArray<string> = [];
       let theme: unknown;
       let hasMarker = false;
       if (fileExists) {
@@ -288,19 +337,52 @@ async function driver(
         theme = parsed?.theme;
         const rawLayout = readOpenCodeLayout(activePath);
         layout = rawLayout.nativeMap !== null ? "v2" : "v1";
+        const mcpObj =
+          parsed?.mcp &&
+          typeof parsed.mcp === "object" &&
+          !Array.isArray(parsed.mcp)
+            ? (parsed.mcp as Record<string, unknown>)
+            : {};
+        const serversObj =
+          mcpObj.servers &&
+          typeof mcpObj.servers === "object" &&
+          !Array.isArray(mcpObj.servers)
+            ? (mcpObj.servers as Record<string, unknown>)
+            : null;
+        if (layout === "v2") {
+          v2ServerNames = serversObj ? Object.keys(serversObj).sort() : [];
+          v2StrayTopLevelNames = Object.keys(mcpObj)
+            .filter((k) => k !== "servers")
+            .sort();
+        } else {
+          v1ServerNames = Object.keys(mcpObj).sort();
+        }
       }
 
       const listed = await listInstalledServers({ agents: ["opencode"], cwd });
       const entry = listed[0];
+      const listedEntries = (entry?.servers ?? [])
+        .map(
+          (x) =>
+            [
+              x.serverName,
+              normalizeListedEntry(x.config as Record<string, unknown>),
+            ] as const,
+        )
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
       observe("step", {
         step: i,
         success: res.success,
         ...("removed" in res ? { removed: res.removed } : {}),
         fileExists,
         layout,
+        v2ServerNames,
+        v2StrayTopLevelNames,
+        v1ServerNames,
         theme,
         hasMarker,
-        listedNames: (entry?.servers ?? []).map((x) => x.serverName).sort(),
+        listedNames: listedEntries.map(([name]) => name),
+        listedEntries,
         ...(entry?.error ? { listError: entry.error } : {}),
       } satisfies StepObs);
     }
@@ -458,18 +540,26 @@ oracleProperty({
         const layDiff = differs(
           `step ${i} layout`,
           "O1 OpenCode layout preservation",
-          rec.layout,
-          "v2",
-          "V2 layout was downgraded to V1",
+          {
+            layout: rec.layout,
+            v2ServerNames: rec.v2ServerNames,
+            v2StrayTopLevelNames: rec.v2StrayTopLevelNames,
+          },
+          {
+            layout: "v2",
+            v2ServerNames: exp.names,
+            v2StrayTopLevelNames: [],
+          },
+          "V2 layout was downgraded or placed a server outside mcp.servers",
         );
         if (layDiff) return layDiff;
       } else {
         const layDiff = differs(
           `step ${i} layout`,
           "O1 OpenCode layout preservation",
-          rec.layout,
-          "v1",
-          "V1 layout was misclassified as V2",
+          { layout: rec.layout, v1ServerNames: rec.v1ServerNames },
+          { layout: "v1", v1ServerNames: exp.names },
+          "V1 layout was misclassified or placed a server outside mcp",
         );
         if (layDiff) return layDiff;
       }
@@ -515,6 +605,26 @@ oracleProperty({
             : o,
         ),
     },
+    {
+      name: "V2 server misplaced outside mcp.servers",
+      law: "O1 OpenCode layout preservation",
+      history: {
+        constructed: "V2 layout with JSONC comment, upsert and remove",
+      },
+      corrupt: (trace) =>
+        trace.map((o, idx) =>
+          idx === 0
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as StepObs),
+                  v2ServerNames: ["keep"],
+                  v2StrayTopLevelNames: ["neon"],
+                },
+              }
+            : o,
+        ),
+    },
   ],
 });
 
@@ -523,7 +633,7 @@ oracleProperty({
   owns: ["src/opencode-config.ts#listOpenCodeServers"],
   law: {
     statement:
-      "After every upsertServer or removeServer on a valid V1 or V2 OpenCode config, listInstalledServers({ agents: ['opencode'], cwd }) reports no error and lists the exact set of installed server names.",
+      "After every upsertServer or removeServer on a valid V1 or V2 OpenCode config, listInstalledServers({ agents: ['opencode'], cwd }) reports no error and lists the exact installed server names and entries.",
     authority:
       "src/opencode-config.ts#listOpenCodeServers and tests/opencode-config.test.ts.",
     limits: LIMITS,
@@ -557,8 +667,8 @@ oracleProperty({
       const diff = differs(
         `step ${i} list`,
         "O2 OpenCode list matches installed servers",
-        { names: rec.listedNames, errored: Boolean(rec.listError) },
-        { names: exp.names, errored: false },
+        { entries: rec.listedEntries, errored: Boolean(rec.listError) },
+        { entries: exp.entries, errored: false },
         "listed OpenCode servers do not match model",
       );
       if (diff) return diff;
@@ -577,7 +687,39 @@ oracleProperty({
                 checkpoint: o.checkpoint,
                 value: {
                   ...(o.value as StepObs),
-                  listedNames: ["keep", "neon"],
+                  listedEntries: (o.value as StepObs).listedEntries.filter(
+                    ([name]) => name !== "servers",
+                  ),
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "listed server URL mutated while name unchanged",
+      law: "O2 OpenCode list matches installed servers",
+      history: {
+        constructed: "V2 layout with JSONC comment, upsert and remove",
+      },
+      corrupt: (trace) =>
+        trace.map((o, idx) =>
+          idx === 0
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as StepObs),
+                  listedEntries: (o.value as StepObs).listedEntries.map(
+                    ([name, entry]) =>
+                      name === "keep"
+                        ? ([
+                            name,
+                            {
+                              type: "remote",
+                              url: "https://wrong.example/mcp",
+                            },
+                          ] as const)
+                        : ([name, entry] as const),
+                  ),
                 },
               }
             : o,
