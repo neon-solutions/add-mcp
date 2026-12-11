@@ -12,13 +12,14 @@ Laws:
 - C2, CLI `sync -y` converges server sets across compatible JSON/TOML agents
   (Cursor, Claude Code, VS Code, Grok Build), preserves synced headers, and is
   idempotent on a second run.
+- C3, CLI `add <url> -g -y` and `sync -g -y` skip stdio-only Claude Desktop
+  without writing `claude_desktop_config.json`, while installing/syncing
+  supported servers to Cursor.
 
 Limits. Excludes known bugs tracked in GitHub issues:
 - #153: `sync` rename collisions and reused `oldName` deletions.
 - #154: `sync` false conflicts between agents emitting `{}` vs `undefined`
   (Zed, Goose, OpenCode).
-- #155: `sync -g` remote writes to `claude-desktop` and `add <url> -g -y`
-  with no detected global agents.
 - #160: `remove -a <agent> <name>` flag ordering and `-a constructor` crash.
 */
 
@@ -26,6 +27,7 @@ import "./home-sandbox.mjs";
 import fc from "fast-check";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -33,7 +35,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   differs,
   oracleProperty,
@@ -526,6 +528,266 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   afterSync1AgentBIds: ["@oracle/local-b"],
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+function claudeDesktopConfigPath(homeDir: string): string {
+  if (process.platform === "darwin") {
+    return join(
+      homeDir,
+      "Library",
+      "Application Support",
+      "Claude",
+      "claude_desktop_config.json",
+    );
+  }
+  if (process.platform === "win32") {
+    const appData = process.env.APPDATA || join(homeDir, "AppData", "Roaming");
+    return join(appData, "Claude", "claude_desktop_config.json");
+  }
+  return join(homeDir, ".config", "Claude", "claude_desktop_config.json");
+}
+
+function runCliWithHome(
+  args: ReadonlyArray<string>,
+  cwd: string,
+  homeDir: string,
+): { code: number; output: string } {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: homeDir,
+    USERPROFILE: homeDir,
+    XDG_CONFIG_HOME: join(homeDir, ".config"),
+    APPDATA: join(homeDir, "AppData", "Roaming"),
+    LOCALAPPDATA: join(homeDir, "AppData", "Local"),
+    CODEX_HOME: join(homeDir, ".codex"),
+    NO_COLOR: "1",
+  };
+  for (const key of [
+    "CLINE_DIR",
+    "COPILOT_HOME",
+    "GROK_HOME",
+    "HERMES_HOME",
+    "JUNIE_HOME",
+    "KIMI_CODE_HOME",
+    "OPENCLAW_CONFIG_PATH",
+    "OPENCLAW_HOME",
+    "OPENCLAW_PROFILE",
+    "OPENCLAW_STATE_DIR",
+    "PI_CODING_AGENT_DIR",
+  ] as const) {
+    delete env[key];
+  }
+  try {
+    const stdout = execFileSync(
+      TSX_BIN,
+      ["--import", SANDBOX_PRELOAD, CLI_ENTRY, ...args],
+      { cwd, env, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] },
+    );
+    return { code: 0, output: stdout };
+  } catch (err) {
+    const e = err as { status?: number; stdout?: string; stderr?: string };
+    return {
+      code: e.status ?? 1,
+      output: `${e.stdout ?? ""}${e.stderr ?? ""}`,
+    };
+  }
+}
+
+type TransportCliMode = "add-empty-home" | "add-detected" | "sync-global";
+
+interface CliTransportHistory {
+  readonly mode: TransportCliMode;
+}
+
+const C3_STATES = {
+  addEmptyHome: "add <url> -g -y with no detected agents skips Claude Desktop",
+  addDetected:
+    "add <url> -g -y with Cursor and Claude Desktop skips Claude Desktop",
+  syncGlobal:
+    "sync -g -y skips remote server for Claude Desktop and syncs stdio to Cursor",
+} as const;
+
+oracleProperty({
+  id: "C3 CLI global add -y and sync -g -y enforce agent transport support",
+  owns: ["src/index.ts#main", "src/index.ts#runSyncCommand"],
+  law: {
+    statement:
+      "Running `add-mcp <url> -g -y` (both with no detected agents and with Cursor + Claude Desktop detected) exits 0, warns that Claude Desktop is skipped, writes the remote server to Cursor, and leaves claude_desktop_config.json absent; running `add-mcp sync -g -y` with a remote server in Cursor and a stdio server in Claude Desktop exits 0, lists Claude Desktop under Skipped (unsupported transport), keeps claude_desktop_config.json byte-identical, and syncs the stdio server into Cursor.",
+    authority: "tests/e2e/cli.test.ts and src/index.ts (issue #155).",
+    limits: "Exercises global scope in an isolated temp HOME.",
+  },
+  histories: {
+    arbitrary: fc.record<CliTransportHistory>({
+      mode: fc.constantFrom("add-empty-home", "add-detected", "sync-global"),
+    }),
+    runs: 3,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(C3_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "add remote -g -y with empty home skips claude-desktop",
+        enters: [C3_STATES.addEmptyHome],
+        build: () => ({ mode: "add-empty-home" }),
+      },
+      {
+        name: "add remote -g -y with detected cursor and claude-desktop skips claude-desktop",
+        enters: [C3_STATES.addDetected],
+        build: () => ({ mode: "add-detected" }),
+      },
+      {
+        name: "sync -g -y skips remote for claude-desktop and syncs stdio to cursor",
+        enters: [C3_STATES.syncGlobal],
+        build: () => ({ mode: "sync-global" }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => ({
+    code: 0,
+    skippedDesktopMentioned: true,
+    desktopProtected: true,
+    cursorUpdated: true,
+    mode: h.mode,
+  }),
+  reached: (h) => [
+    h.mode === "add-empty-home"
+      ? C3_STATES.addEmptyHome
+      : h.mode === "add-detected"
+        ? C3_STATES.addDetected
+        : C3_STATES.syncGlobal,
+  ],
+  driver: async (plan, observe) => {
+    const cwd = mkdtempSync(join(tmpdir(), "oracle-cli-c3-cwd-"));
+    const home = mkdtempSync(join(tmpdir(), "oracle-cli-c3-home-"));
+    const desktopPath = claudeDesktopConfigPath(home);
+    const cursorPath = join(home, ".cursor", "mcp.json");
+    try {
+      if (plan.mode === "add-empty-home" || plan.mode === "add-detected") {
+        if (plan.mode === "add-detected") {
+          mkdirSync(join(home, ".cursor"), { recursive: true });
+          mkdirSync(dirname(desktopPath), { recursive: true });
+        }
+        const res = runCliWithHome(
+          ["https://mcp.neon.tech/mcp", "-g", "-y", "--name", "neon"],
+          cwd,
+          home,
+        );
+        const cursorUpdated =
+          existsSync(cursorPath) &&
+          (
+            JSON.parse(readFileSync(cursorPath, "utf-8")) as {
+              mcpServers?: { neon?: { url?: string } };
+            }
+          ).mcpServers?.neon?.url === "https://mcp.neon.tech/mcp";
+        observe("transportCli", {
+          code: res.code,
+          skippedDesktopMentioned:
+            res.output.includes("Skipping agents") &&
+            res.output.includes("Claude Desktop"),
+          desktopProtected: !existsSync(desktopPath),
+          cursorUpdated,
+          mode: plan.mode,
+        });
+      } else {
+        mkdirSync(join(home, ".cursor"), { recursive: true });
+        writeFileSync(
+          cursorPath,
+          JSON.stringify({
+            mcpServers: { neon: { url: "https://mcp.neon.tech/mcp" } },
+          }),
+          "utf-8",
+        );
+        mkdirSync(dirname(desktopPath), { recursive: true });
+        const desktopOriginal = JSON.stringify({
+          mcpServers: {
+            pg: { command: "npx", args: ["-y", "mcp-server-postgres"] },
+          },
+        });
+        writeFileSync(desktopPath, desktopOriginal, "utf-8");
+        const res = runCliWithHome(["sync", "-g", "-y"], cwd, home);
+        const cursorServers = Object.keys(
+          (
+            JSON.parse(readFileSync(cursorPath, "utf-8")) as {
+              mcpServers?: Record<string, unknown>;
+            }
+          ).mcpServers ?? {},
+        ).sort();
+        observe("transportCli", {
+          code: res.code,
+          skippedDesktopMentioned:
+            res.output.includes("Skipped (unsupported transport)") &&
+            res.output.includes("Claude Desktop"),
+          desktopProtected:
+            readFileSync(desktopPath, "utf-8") === desktopOriginal,
+          cursorUpdated:
+            cursorServers.length === 2 &&
+            cursorServers[0] === "neon" &&
+            cursorServers[1] === "pg",
+          mode: plan.mode,
+        });
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected): Verdict => {
+    const actual = trace.find((o) => o.checkpoint === "transportCli")?.value;
+    return (
+      differs(
+        "CLI transport enforcement",
+        "C3 CLI global add -y and sync -g -y transport enforcement",
+        actual,
+        expected,
+        "CLI transport enforcement disagreed with model",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "add -g -y fails instead of skipping claude-desktop",
+      law: "C3 CLI global add -y and sync -g -y transport enforcement",
+      history: {
+        constructed: "add remote -g -y with empty home skips claude-desktop",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "transportCli"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  code: 1,
+                  cursorUpdated: false,
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "sync -g -y writes remote server into claude-desktop",
+      law: "C3 CLI global add -y and sync -g -y transport enforcement",
+      history: {
+        constructed:
+          "sync -g -y skips remote for claude-desktop and syncs stdio to cursor",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "transportCli"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  desktopProtected: false,
                 },
               }
             : o,

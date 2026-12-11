@@ -22,9 +22,13 @@ Laws:
   normally.
 - A5, Claude Code global installs write `~/.claude.json` without `~/.claude/`
   and round-trip cleanly through `listInstalledServers` and `removeServer`.
+- A6, `installServerForAgent` (`upsertServer`), `serverTransport`, and
+  `unsupportedTransportError` enforce `agent.supportedTransports` before
+  creating directories or editing files, rejecting unsupported remote
+  transports on stdio-only `claude-desktop` while leaving existing configs
+  byte-identical and allowing supported `stdio` installs.
 
 Limits. Excludes known bugs tracked in GitHub issues:
-- #155: `upsertServer("claude-desktop", remote)` transport enforcement.
 - #158: UTF-8 BOM and `}` on Copilot CLI.
 `fx` rejects literal `Authorization` headers by design, so non-Authorization
 headers are generated for remote header checks.
@@ -41,7 +45,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   differs,
   oracleProperty,
@@ -59,6 +63,11 @@ import {
   type AgentType,
   type McpServerConfig,
 } from "../src/lib.js";
+import {
+  isTransportSupported,
+  serverTransport,
+  unsupportedTransportError,
+} from "../src/agents.js";
 import { getConfigPath } from "../src/installer.js";
 
 const ALL_AGENT_TYPES = getAgentTypes();
@@ -202,7 +211,7 @@ oracleProperty({
     authority:
       "README.md agent table and web/content/docs/03-sdk/01-reference.mdx SDK contract across all supported agents.",
     limits:
-      "Uses project scope for project-capable agents and global scope for global-only agents. Excludes literal Authorization headers (rejected by fx by design) and known issues #155/#158.",
+      "Uses project scope for project-capable agents and global scope for global-only agents. Excludes literal Authorization headers (rejected by fx by design) and known issue #158.",
   },
   histories: {
     arbitrary: rtArbitrary,
@@ -1210,6 +1219,248 @@ oracleProperty({
                   ...(o.value as Record<string, unknown>),
                   detected: false,
                   listed: [],
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+type TransportCase = "http" | "http-default" | "sse" | "stdio";
+
+interface TransportEnforcementHistory {
+  readonly transportCase: TransportCase;
+  readonly existingFile: boolean;
+  readonly serverName: string;
+}
+
+const A6_STATES = {
+  rejectFreshHttp: "claude-desktop rejects http without creating file or dir",
+  rejectFreshDefaultHttp:
+    "claude-desktop rejects untyped remote URL as http without creating file",
+  rejectExistingSse:
+    "claude-desktop rejects sse while leaving existing config byte-identical",
+  allowStdio: "claude-desktop accepts stdio install",
+} as const;
+
+function buildTransportCaseConfig(transportCase: TransportCase): {
+  config: McpServerConfig;
+  expectedTransport: "stdio" | "http" | "sse";
+} {
+  switch (transportCase) {
+    case "http":
+      return {
+        config: { type: "http", url: "https://mcp.neon.tech/mcp" },
+        expectedTransport: "http",
+      };
+    case "http-default":
+      return {
+        config: { url: "https://mcp.neon.tech/mcp" },
+        expectedTransport: "http",
+      };
+    case "sse":
+      return {
+        config: { type: "sse", url: "https://mcp.example.test/sse" },
+        expectedTransport: "sse",
+      };
+    case "stdio":
+      return {
+        config: { command: "npx", args: ["-y", "@oracle/stdio-server"] },
+        expectedTransport: "stdio",
+      };
+  }
+}
+
+oracleProperty({
+  id: "A6 agent transport support is enforced before writing config files",
+  owns: [
+    "src/installer.ts#installServerForAgent",
+    "src/agents.ts#isTransportSupported",
+    "src/agents.ts#serverTransport",
+    "src/agents.ts#unsupportedTransportError",
+  ],
+  law: {
+    statement:
+      "serverTransport classifies remote configs with omitted type as 'http' and local configs as 'stdio'; unsupportedTransportError includes the agent display name, transport, and any agent-specific hint; and installServerForAgent (via upsertServer) rejects transports outside agent.supportedTransports with success: false and the expected error without creating directories or modifying existing files, while allowing supported transports.",
+    authority:
+      "tests/lib.test.ts and src/agents.ts / src/installer.ts (issue #155).",
+    limits:
+      "Exercises stdio-only claude-desktop for rejection and acceptance, and cursor for unsupportedTransportError without a custom message.",
+  },
+  histories: {
+    arbitrary: fc.record<TransportEnforcementHistory>({
+      transportCase: fc.constantFrom("http", "http-default", "sse", "stdio"),
+      existingFile: fc.boolean(),
+      serverName: fc.constantFrom("neon", "events", "pg"),
+    }),
+    runs: 16,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(A6_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "claude-desktop rejects http on absent config",
+        enters: [A6_STATES.rejectFreshHttp],
+        build: () => ({
+          transportCase: "http",
+          existingFile: false,
+          serverName: "neon",
+        }),
+      },
+      {
+        name: "claude-desktop rejects untyped remote URL as http",
+        enters: [A6_STATES.rejectFreshDefaultHttp],
+        build: () => ({
+          transportCase: "http-default",
+          existingFile: false,
+          serverName: "neon",
+        }),
+      },
+      {
+        name: "claude-desktop rejects sse and keeps existing config byte-identical",
+        enters: [A6_STATES.rejectExistingSse],
+        build: () => ({
+          transportCase: "sse",
+          existingFile: true,
+          serverName: "events",
+        }),
+      },
+      {
+        name: "claude-desktop accepts stdio install",
+        enters: [A6_STATES.allowStdio],
+        build: () => ({
+          transportCase: "stdio",
+          existingFile: true,
+          serverName: "pg",
+        }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => {
+    const { expectedTransport } = buildTransportCaseConfig(h.transportCase);
+    const supported = expectedTransport === "stdio";
+    const desktop = agents["claude-desktop"];
+    const desktopErr = `${desktop.displayName} doesn't support ${expectedTransport} transport. ${desktop.unsupportedTransportMessage}`;
+    return {
+      classifiedTransport: expectedTransport,
+      supportedByDesktop: supported,
+      cursorNoHintError: `Cursor doesn't support ${expectedTransport} transport`,
+      desktopError: desktopErr,
+      upsertOk: supported,
+      pathMatches: true,
+      returnedError: supported ? null : desktopErr,
+      dirCreatedWhenAbsent: h.existingFile ? true : supported,
+      fileExistsAfter: h.existingFile ? true : supported,
+      existingFileUnchanged: h.existingFile ? !supported : true,
+      installedServerPresent: supported,
+    };
+  },
+  reached: (h) => [
+    ...(h.transportCase === "http" && !h.existingFile
+      ? [A6_STATES.rejectFreshHttp]
+      : []),
+    ...(h.transportCase === "http-default" && !h.existingFile
+      ? [A6_STATES.rejectFreshDefaultHttp]
+      : []),
+    ...(h.transportCase === "sse" && h.existingFile
+      ? [A6_STATES.rejectExistingSse]
+      : []),
+    ...(h.transportCase === "stdio" ? [A6_STATES.allowStdio] : []),
+  ],
+  driver: async (plan, observe) => {
+    const configPath = agents["claude-desktop"].configPath;
+    const configDir = dirname(configPath);
+    const { config } = buildTransportCaseConfig(plan.transportCase);
+    const original = `{\n  "mcpServers": { "existing": { "command": "npx" } }\n}\n`;
+    rmSync(configDir, { recursive: true, force: true });
+    if (plan.existingFile) {
+      mkdirSync(configDir, { recursive: true });
+      writeFileSync(configPath, original, "utf-8");
+    }
+    try {
+      const classifiedTransport = serverTransport(config);
+      const supportedByDesktop = isTransportSupported(
+        "claude-desktop",
+        classifiedTransport,
+      );
+      const cursorNoHintError = unsupportedTransportError(
+        "cursor",
+        classifiedTransport,
+      );
+      const desktopError = unsupportedTransportError(
+        "claude-desktop",
+        classifiedTransport,
+      );
+      const res = upsertServer("claude-desktop", plan.serverName, config, {
+        local: false,
+      });
+      const dirExists = existsSync(configDir);
+      const fileExistsAfter = existsSync(configPath);
+      const contentAfter = fileExistsAfter
+        ? readFileSync(configPath, "utf-8")
+        : null;
+      const existingFileUnchanged = plan.existingFile
+        ? contentAfter === original
+        : true;
+      const installedServerPresent = fileExistsAfter
+        ? Object.hasOwn(
+            (
+              JSON.parse(contentAfter!) as {
+                mcpServers?: Record<string, unknown>;
+              }
+            ).mcpServers ?? {},
+            plan.serverName,
+          )
+        : false;
+      observe("transport", {
+        classifiedTransport,
+        supportedByDesktop,
+        cursorNoHintError,
+        desktopError,
+        upsertOk: res.success,
+        pathMatches: res.path === configPath,
+        returnedError: res.error ?? null,
+        dirCreatedWhenAbsent: dirExists,
+        fileExistsAfter,
+        existingFileUnchanged,
+        installedServerPresent,
+      });
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "transport")?.value;
+    return (
+      differs(
+        "transport enforcement",
+        "A6 agent transport enforcement",
+        actual,
+        expected,
+        "Agent transport enforcement disagreed with model",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "claude-desktop accepts http remote install",
+      law: "A6 agent transport enforcement",
+      history: { constructed: "claude-desktop rejects http on absent config" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "transport"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  upsertOk: true,
+                  returnedError: null,
+                  fileExistsAfter: true,
+                  installedServerPresent: true,
                 },
               }
             : o,
