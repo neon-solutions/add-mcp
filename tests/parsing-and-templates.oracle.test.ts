@@ -1,0 +1,1173 @@
+/*
+This oracle owns the pure parsing, templating, registry, schema, and CLI config
+modules: `src/source-parser.ts`, `src/template.ts`, `src/package-arguments.ts`,
+`src/find.ts`, `src/schema.ts`, and `src/config.ts`.
+
+Laws:
+- P1, `parseSource` classifies remote URLs, packages, and commands with an
+  exhaustive, mutually-exclusive remote/local partition and non-empty inferredName.
+- P2, `findTemplateVars`, `hasTemplateVars`, `resolveTemplates`,
+  `resolveRecordTemplates`, `resolveArrayTemplates`, and
+  `substituteTemplatePlaceholders` agree on variable presence, return variable
+  names in occurrence order, substitute literal values cleanly, and abort
+  cleanly with `cancelled: true` on symbol cancel.
+- P3, `definitionsFromPackage`, `buildPackageArgumentsArgvNonInteractive`, and
+  `buildPackageArgumentsArgvInteractive` emit normalized flags for named args,
+  split repeated positionals on commas, expand templates or emit
+  `<your-variable-value-here>` for required/positional gaps, omit unset optional
+  named args non-interactively, and return `cancelled: true` on symbol cancel.
+- P4, `find` helpers (`toEntry`, `resolveServerName`, `resolveTemplateUrl`)
+  satisfy registry invariants on generated entries and on real `registry.json`.
+- P5, `schema.ts` helpers (`isPrototypeMemberName`, `isBearerTokenEnvName`) and
+  `config.ts` (`saveSelectedAgents`, `getLastSelectedAgents`,
+  `saveFindRegistries`, `getFindRegistries`) round-trip cleanly under an
+  isolated `XDG_CONFIG_HOME`.
+
+Limits. Excludes known bugs tracked in GitHub issues:
+- #156: `$` replacement patterns and overlapping placeholders in `resolveTemplates`.
+- #160: quoted command args and path executables with trailing flags.
+- #161: `"com"` substring stripping in `resolveServerName`, prototype keys in
+  `resolveTemplateUrl`, and unnamed `named` packageArguments.
+*/
+
+import "./home-sandbox.mjs";
+import fc from "fast-check";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  differs,
+  oracleProperty,
+  pass,
+  type ConstructedHistory,
+  type Observation,
+  type Verdict,
+} from "@tanstack/oracles";
+import {
+  isLocalSource,
+  isRemoteSource,
+  parseSource,
+} from "../src/source-parser.js";
+import {
+  findTemplateVars,
+  hasTemplateVars,
+  resolveArrayTemplates,
+  resolveRecordTemplates,
+  resolveTemplates,
+  substituteTemplatePlaceholders,
+} from "../src/template.js";
+import {
+  buildPackageArgumentsArgvInteractive,
+  buildPackageArgumentsArgvNonInteractive,
+  definitionsFromPackage,
+  type RegistryPackageArgumentDefinition,
+} from "../src/package-arguments.js";
+import { resolveServerName, resolveTemplateUrl, toEntry } from "../src/find.js";
+import { isBearerTokenEnvName, isPrototypeMemberName } from "../src/schema.js";
+import {
+  DEFAULT_FIND_REGISTRY_LABEL,
+  DEFAULT_FIND_REGISTRY_URL,
+  LEGACY_FIND_REGISTRY_URL,
+  getFindRegistries,
+  getLastSelectedAgents,
+  saveFindRegistries,
+  saveSelectedAgents,
+} from "../src/config.js";
+
+const TIMEOUT = 20_000;
+
+// ---------------------------------------------------------------------------
+// P1: source-parser.ts
+
+interface SourceHistory {
+  readonly kind: "remote" | "package" | "command";
+  readonly input: string;
+}
+
+const P1_STATES = {
+  remote: "remote URL source",
+  package: "npm package source",
+  command: "local command source",
+} as const;
+
+const sourceArb: fc.Arbitrary<SourceHistory> = fc.oneof(
+  fc.record({
+    kind: fc.constant("remote" as const),
+    input: fc.constantFrom(
+      "https://mcp.neon.tech/mcp",
+      "https://api.github.com/sse",
+      "http://localhost:3000/v1/mcp?token=1",
+      "https://mcp.neon.tech/sse",
+    ),
+  }),
+  fc.record({
+    kind: fc.constant("package" as const),
+    input: fc.constantFrom(
+      "@modelcontextprotocol/server-postgres",
+      "@neon/mcp-server",
+      "mcp-server-sqlite",
+      "my-mcp-pkg",
+    ),
+  }),
+  fc.record({
+    kind: fc.constant("command" as const),
+    input: fc.constantFrom(
+      "npx -y @neon/mcp",
+      "uvx mcp-server-sqlite",
+      "node server.js",
+      "docker run -i mcp/time",
+    ),
+  }),
+);
+
+oracleProperty({
+  id: "P1 parseSource classifies sources with exhaustive remote/local partition",
+  owns: [
+    "src/source-parser.ts#parseSource",
+    "src/source-parser.ts#isRemoteSource",
+    "src/source-parser.ts#isLocalSource",
+  ],
+  law: {
+    statement:
+      "parseSource classifies remote URLs as remote, npm packages as package, and runner invocations as command, always produces a non-empty inferredName, and satisfies isRemoteSource(p) !== isLocalSource(p).",
+    authority: "tests/source-parser.test.ts and src/source-parser.ts.",
+    limits:
+      "Excludes path executables with flags and quoted arguments (tracked in issue #160).",
+  },
+  histories: {
+    arbitrary: sourceArb,
+    runs: 25,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(P1_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "https remote URL",
+        enters: [P1_STATES.remote],
+        build: () => ({ kind: "remote", input: "https://mcp.neon.tech/mcp" }),
+      },
+      {
+        name: "scoped npm package",
+        enters: [P1_STATES.package],
+        build: () => ({
+          kind: "package",
+          input: "@modelcontextprotocol/server-postgres",
+        }),
+      },
+      {
+        name: "npx command",
+        enters: [P1_STATES.command],
+        build: () => ({ kind: "command", input: "npx -y @neon/mcp" }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => ({
+    expectedType: h.kind,
+    expectedRemote: h.kind === "remote",
+    expectedLocal: h.kind !== "remote",
+  }),
+  reached: (h) => [
+    h.kind === "remote"
+      ? P1_STATES.remote
+      : h.kind === "package"
+        ? P1_STATES.package
+        : P1_STATES.command,
+  ],
+  driver: async (plan, observe) => {
+    const parsed = parseSource(plan.input);
+    observe("parsed", {
+      type: parsed.type,
+      isRemote: isRemoteSource(parsed),
+      isLocal: isLocalSource(parsed),
+      hasInferredName: parsed.inferredName.trim().length > 0,
+    });
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected): Verdict => {
+    const actual = trace.find((o) => o.checkpoint === "parsed")?.value;
+    return (
+      differs(
+        "parseSource",
+        "P1 parseSource classification",
+        actual,
+        {
+          type: expected.expectedType,
+          isRemote: expected.expectedRemote,
+          isLocal: expected.expectedLocal,
+          hasInferredName: true,
+        },
+        "parseSource classification violated partition or inferredName invariant",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "remote URL misclassified as local",
+      law: "P1 parseSource classification",
+      history: { constructed: "https remote URL" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "parsed"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  isLocal: true,
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+// ---------------------------------------------------------------------------
+// P2: template.ts
+
+interface TemplateHistory {
+  readonly vars: ReadonlyArray<string>;
+  readonly prefix: string;
+  readonly suffix: string;
+  readonly cancel: boolean;
+}
+
+const P2_STATES = {
+  noVars: "string with no template vars",
+  singleVar: "single template var",
+  multiVar: "multiple distinct template vars",
+  cancelled: "prompt cancelled returns original value",
+} as const;
+
+const templateArb = fc.record<TemplateHistory>({
+  vars: fc.uniqueArray(fc.constantFrom("API_KEY", "TOKEN", "HOST", "PORT"), {
+    maxLength: 3,
+  }),
+  prefix: fc.constantFrom("Bearer ", "https://", "plain-"),
+  suffix: fc.constantFrom("/mcp", ":8080", ""),
+  cancel: fc.boolean(),
+});
+
+function buildTemplateInput(h: TemplateHistory) {
+  const input =
+    h.vars.length === 0
+      ? `${h.prefix}static${h.suffix}`
+      : `${h.prefix}${h.vars.map((v) => `\${${v}}`).join("-")}${h.suffix}`;
+  const values = Object.fromEntries(
+    h.vars.map((v, i) => [v, `val_${i}_${v.toLowerCase()}`]),
+  );
+  const willCancel = h.cancel && h.vars.length > 0;
+  const expectedOutput = willCancel
+    ? input
+    : h.vars.length === 0
+      ? input
+      : `${h.prefix}${h.vars.map((v) => values[v]!).join("-")}${h.suffix}`;
+  const expectedSubstituted =
+    h.vars.length === 0
+      ? input
+      : `${h.prefix}${h.vars.map(() => "SUB").join("-")}${h.suffix}`;
+  return {
+    input,
+    vars: h.vars,
+    values,
+    willCancel,
+    expectedOutput,
+    expectedSubstituted,
+  };
+}
+
+oracleProperty({
+  id: "P2 templates detect variables accurately and substitute or cancel cleanly",
+  owns: [
+    "src/template.ts#findTemplateVars",
+    "src/template.ts#hasTemplateVars",
+    "src/template.ts#resolveTemplates",
+    "src/template.ts#resolveRecordTemplates",
+    "src/template.ts#resolveArrayTemplates",
+    "src/template.ts#substituteTemplatePlaceholders",
+  ],
+  law: {
+    statement:
+      "hasTemplateVars agrees with findTemplateVars.length > 0; findTemplateVars returns variable names in occurrence order; resolveTemplates, resolveRecordTemplates, and resolveArrayTemplates substitute literal values or abort cleanly with cancelled: true and original values on symbol cancel; substituteTemplatePlaceholders replaces every placeholder with the literal replacement.",
+    authority: "tests/template.test.ts and src/template.ts.",
+    limits:
+      "Uses distinct variables and replacement values without '$' or '${...}' (bugs tracked in issue #156, including duplicate prompts on repeated variables).",
+  },
+  histories: {
+    arbitrary: templateArb,
+    runs: 25,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(P2_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "no template variables",
+        enters: [P2_STATES.noVars],
+        build: () => ({
+          vars: [],
+          prefix: "https://",
+          suffix: "/mcp",
+          cancel: false,
+        }),
+      },
+      {
+        name: "single variable",
+        enters: [P2_STATES.singleVar],
+        build: () => ({
+          vars: ["TOKEN"],
+          prefix: "Bearer ",
+          suffix: "",
+          cancel: false,
+        }),
+      },
+      {
+        name: "multiple variables",
+        enters: [P2_STATES.multiVar],
+        build: () => ({
+          vars: ["HOST", "PORT"],
+          prefix: "https://",
+          suffix: "/mcp",
+          cancel: false,
+        }),
+      },
+      {
+        name: "cancelled prompt preserves original",
+        enters: [P2_STATES.singleVar, P2_STATES.cancelled],
+        build: () => ({
+          vars: ["API_KEY"],
+          prefix: "Bearer ",
+          suffix: "",
+          cancel: true,
+        }),
+      },
+    ],
+  },
+  resolve: buildTemplateInput,
+  model: (plan) => ({
+    threw: false,
+    has: plan.vars.length > 0,
+    found: [...plan.vars],
+    prompted: plan.willCancel ? [plan.vars[0]!] : [...plan.vars],
+    resolved: plan.expectedOutput,
+    cancelled: plan.willCancel,
+    recordResolved: { k: plan.expectedOutput },
+    recordCancelled: plan.willCancel,
+    arrayResolved: [plan.expectedOutput],
+    arrayCancelled: plan.willCancel,
+    substituted: plan.expectedSubstituted,
+  }),
+  reached: (plan) => [
+    ...(plan.vars.length === 0 ? [P2_STATES.noVars] : []),
+    ...(plan.vars.length === 1 ? [P2_STATES.singleVar] : []),
+    ...(plan.vars.length >= 2 ? [P2_STATES.multiVar] : []),
+    ...(plan.willCancel ? [P2_STATES.cancelled] : []),
+  ],
+  driver: async (plan, observe) => {
+    try {
+      const found = findTemplateVars(plan.input);
+      const has = hasTemplateVars({ url: plan.input });
+      const prompted: Array<string> = [];
+      const ask = async (varName: string) => {
+        prompted.push(varName);
+        if (plan.willCancel) return Symbol("cancel");
+        return plan.values[varName] ?? "";
+      };
+      const res = await resolveTemplates(plan.input, ask);
+      const askSilent = async (varName: string) =>
+        plan.willCancel ? Symbol("cancel") : (plan.values[varName] ?? "");
+      const recRes = await resolveRecordTemplates({ k: plan.input }, askSilent);
+      const arrRes = await resolveArrayTemplates([plan.input], askSilent);
+      const substituted = substituteTemplatePlaceholders(plan.input, "SUB");
+      observe("tpl", {
+        threw: false,
+        has,
+        found,
+        prompted,
+        resolved: res.resolved,
+        cancelled: res.cancelled,
+        recordResolved: recRes.resolved,
+        recordCancelled: recRes.cancelled,
+        arrayResolved: arrRes.resolved,
+        arrayCancelled: arrRes.cancelled,
+        substituted,
+      });
+    } catch (err) {
+      observe("tpl", {
+        threw: true,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "tpl")?.value;
+    return (
+      differs(
+        "templates",
+        "P2 template extraction and substitution",
+        actual,
+        expected,
+        "template resolution disagreed with model",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "variable prompted twice",
+      law: "P2 template extraction and substitution",
+      history: { constructed: "single variable" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "tpl"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  prompted: ["TOKEN", "TOKEN"],
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+type PkgArgMode =
+  | "named-default"
+  | "named-value"
+  | "named-template"
+  | "named-optional-empty"
+  | "named-required-empty"
+  | "positional-value"
+  | "positional-default"
+  | "positional-template"
+  | "positional-repeated"
+  | "positional-empty";
+
+interface PkgArgHistory {
+  readonly mode: PkgArgMode;
+  readonly flagName: "port" | " --host " | "-p";
+  readonly val: string;
+  readonly cancelInteractive: boolean;
+}
+
+const EXPECTED_FLAGS: Record<PkgArgHistory["flagName"], string> = {
+  port: "--port",
+  " --host ": "--host",
+  "-p": "-p",
+};
+
+const P3_STATES = {
+  namedDefault: "named flag with default",
+  namedValue: "named flag with literal value",
+  namedTemplate: "named flag with template",
+  namedOptionalEmpty: "optional named flag omitted",
+  namedRequiredEmpty: "required named flag emits placeholder",
+  positionalValue: "positional argument with value",
+  positionalDefault: "positional argument with default",
+  positionalTemplate: "positional argument with template",
+  positionalRepeated: "repeated comma-separated positional",
+  positionalEmpty: "empty positional emits placeholder",
+  interactiveCancelled: "interactive prompt cancelled",
+} as const;
+
+function buildPkgDefs(
+  h: PkgArgHistory,
+): Array<RegistryPackageArgumentDefinition> {
+  switch (h.mode) {
+    case "named-default":
+      return [{ type: "named", name: h.flagName, default: h.val }];
+    case "named-value":
+      return [{ type: "named", name: h.flagName, value: h.val }];
+    case "named-template":
+      return [{ type: "named", name: h.flagName, value: `pre-\${VAR}-post` }];
+    case "named-optional-empty":
+      return [{ type: "named", name: h.flagName, isRequired: false }];
+    case "named-required-empty":
+      return [{ type: "named", name: h.flagName, isRequired: true }];
+    case "positional-value":
+      return [{ type: "positional", value: h.val }];
+    case "positional-default":
+      return [{ type: "positional", default: h.val }];
+    case "positional-template":
+      return [{ type: "positional", value: `dir/\${VAR}` }];
+    case "positional-repeated":
+      return [
+        { type: "positional", value: `${h.val}, extra `, isRepeated: true },
+      ];
+    case "positional-empty":
+      return [{ type: "positional", isRequired: true }];
+  }
+}
+
+function modelPkgArg(h: PkgArgHistory) {
+  const flag = EXPECTED_FLAGS[h.flagName];
+  const ph = "<your-variable-value-here>";
+  let nonInteractive: Array<string>;
+  let interactiveResolved: Array<string>;
+  let interactivePrompts: boolean;
+
+  switch (h.mode) {
+    case "named-default":
+      nonInteractive = [flag, h.val];
+      interactiveResolved = [flag, "prompted"];
+      interactivePrompts = true;
+      break;
+    case "named-value":
+      nonInteractive = [flag, h.val];
+      interactiveResolved = [flag, h.val];
+      interactivePrompts = false;
+      break;
+    case "named-template":
+      nonInteractive = [flag, `pre-${ph}-post`];
+      interactiveResolved = [flag, "pre-prompted-post"];
+      interactivePrompts = true;
+      break;
+    case "named-optional-empty":
+      nonInteractive = [];
+      interactiveResolved = [flag, "prompted"];
+      interactivePrompts = true;
+      break;
+    case "named-required-empty":
+      nonInteractive = [flag, ph];
+      interactiveResolved = [flag, "prompted"];
+      interactivePrompts = true;
+      break;
+    case "positional-value":
+      nonInteractive = [h.val];
+      interactiveResolved = [h.val];
+      interactivePrompts = false;
+      break;
+    case "positional-default":
+      nonInteractive = [h.val];
+      interactiveResolved = [h.val];
+      interactivePrompts = false;
+      break;
+    case "positional-template":
+      nonInteractive = [`dir/${ph}`];
+      interactiveResolved = ["dir/prompted"];
+      interactivePrompts = true;
+      break;
+    case "positional-repeated":
+      nonInteractive = [h.val, "extra"];
+      interactiveResolved = [h.val, "extra"];
+      interactivePrompts = false;
+      break;
+    case "positional-empty":
+      nonInteractive = [ph];
+      interactiveResolved = ["prompted"];
+      interactivePrompts = true;
+      break;
+  }
+
+  const cancelled = h.cancelInteractive && interactivePrompts;
+  return {
+    threw: false,
+    defsCount: 1,
+    nonInteractive,
+    interactive: cancelled
+      ? { cancelled: true }
+      : { cancelled: false, argv: interactiveResolved },
+  };
+}
+
+oracleProperty({
+  id: "P3 packageArguments builds deterministic argv for non-interactive and interactive modes",
+  owns: [
+    "src/package-arguments.ts#buildPackageArgumentsArgvNonInteractive",
+    "src/package-arguments.ts#buildPackageArgumentsArgvInteractive",
+    "src/package-arguments.ts#definitionsFromPackage",
+    "src/package-arguments.ts#normalizeNamedFlag",
+    "src/package-arguments.ts#isNamedArg",
+  ],
+  law: {
+    statement:
+      "buildPackageArgumentsArgvNonInteractive and buildPackageArgumentsArgvInteractive emit normalized flags for named args, split repeated positionals on commas, expand templates or emit '<your-variable-value-here>' for required/positional gaps, omit unset optional named args non-interactively, and return cancelled: true when a prompt returns a symbol.",
+    authority: "tests/package-arguments.test.ts and src/package-arguments.ts.",
+    limits:
+      "Named arguments always include a non-empty name (missing-name crash tracked in issue #161).",
+  },
+  histories: {
+    arbitrary: fc.record<PkgArgHistory>({
+      mode: fc.constantFrom<PkgArgMode>(
+        "named-default",
+        "named-value",
+        "named-template",
+        "named-optional-empty",
+        "named-required-empty",
+        "positional-value",
+        "positional-default",
+        "positional-template",
+        "positional-repeated",
+        "positional-empty",
+      ),
+      flagName: fc.constantFrom(
+        "port" as const,
+        " --host " as const,
+        "-p" as const,
+      ),
+      val: fc.constantFrom("8080", "localhost", "/tmp/db"),
+      cancelInteractive: fc.boolean(),
+    }),
+    runs: 30,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(P3_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "named flag with default",
+        enters: [P3_STATES.namedDefault],
+        build: () => ({
+          mode: "named-default",
+          flagName: "port",
+          val: "8080",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "named flag with literal value",
+        enters: [P3_STATES.namedValue],
+        build: () => ({
+          mode: "named-value",
+          flagName: " --host ",
+          val: "localhost",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "named flag with template cancelled",
+        enters: [P3_STATES.namedTemplate, P3_STATES.interactiveCancelled],
+        build: () => ({
+          mode: "named-template",
+          flagName: "-p",
+          val: "8080",
+          cancelInteractive: true,
+        }),
+      },
+      {
+        name: "optional named flag omitted",
+        enters: [P3_STATES.namedOptionalEmpty],
+        build: () => ({
+          mode: "named-optional-empty",
+          flagName: "port",
+          val: "8080",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "required named flag emits placeholder",
+        enters: [P3_STATES.namedRequiredEmpty],
+        build: () => ({
+          mode: "named-required-empty",
+          flagName: " --host ",
+          val: "localhost",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "positional value",
+        enters: [P3_STATES.positionalValue],
+        build: () => ({
+          mode: "positional-value",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "positional default",
+        enters: [P3_STATES.positionalDefault],
+        build: () => ({
+          mode: "positional-default",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "positional template",
+        enters: [P3_STATES.positionalTemplate],
+        build: () => ({
+          mode: "positional-template",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "positional repeated",
+        enters: [P3_STATES.positionalRepeated],
+        build: () => ({
+          mode: "positional-repeated",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
+        }),
+      },
+      {
+        name: "positional empty",
+        enters: [P3_STATES.positionalEmpty],
+        build: () => ({
+          mode: "positional-empty",
+          flagName: "port",
+          val: "/tmp/db",
+          cancelInteractive: false,
+        }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: modelPkgArg,
+  reached: (h) => {
+    const modeState: Record<PkgArgMode, string> = {
+      "named-default": P3_STATES.namedDefault,
+      "named-value": P3_STATES.namedValue,
+      "named-template": P3_STATES.namedTemplate,
+      "named-optional-empty": P3_STATES.namedOptionalEmpty,
+      "named-required-empty": P3_STATES.namedRequiredEmpty,
+      "positional-value": P3_STATES.positionalValue,
+      "positional-default": P3_STATES.positionalDefault,
+      "positional-template": P3_STATES.positionalTemplate,
+      "positional-repeated": P3_STATES.positionalRepeated,
+      "positional-empty": P3_STATES.positionalEmpty,
+    };
+    const prompts =
+      h.mode === "named-default" ||
+      h.mode === "named-template" ||
+      h.mode === "named-optional-empty" ||
+      h.mode === "named-required-empty" ||
+      h.mode === "positional-template" ||
+      h.mode === "positional-empty";
+    return [
+      modeState[h.mode],
+      ...(h.cancelInteractive && prompts
+        ? [P3_STATES.interactiveCancelled]
+        : []),
+    ];
+  },
+  driver: async (plan, observe) => {
+    try {
+      const defs = definitionsFromPackage({
+        packageArguments: buildPkgDefs(plan),
+      });
+      const nonInteractive = buildPackageArgumentsArgvNonInteractive(defs);
+      const interactive = await buildPackageArgumentsArgvInteractive(
+        defs,
+        async () => (plan.cancelInteractive ? Symbol("cancel") : "prompted"),
+      );
+      observe("pkg", {
+        threw: false,
+        defsCount: defs.length,
+        nonInteractive,
+        interactive,
+      });
+    } catch (err) {
+      observe("pkg", {
+        threw: true,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "pkg")?.value;
+    return (
+      differs(
+        "packageArguments",
+        "P3 packageArguments argv",
+        actual,
+        expected,
+        "packageArguments output disagreed with model",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "missing required arg omitted from argv",
+      law: "P3 packageArguments argv",
+      history: { constructed: "required named flag emits placeholder" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "pkg"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  nonInteractive: [],
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+interface FindHistory {
+  readonly domain: string;
+  readonly slug: string;
+  readonly varKey: string;
+  readonly varVal: string;
+}
+
+const P4_STATES = {
+  resolvedUrl: "template URL substituted",
+  registryChecked: "real registry.json entries parse cleanly",
+} as const;
+
+const REAL_REGISTRY_SAMPLE: ReadonlyArray<unknown> = (() => {
+  const raw = JSON.parse(
+    readFileSync(join(process.cwd(), "registry.json"), "utf-8"),
+  ) as unknown;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error("Expected registry.json to be a non-empty JSON array");
+  }
+  return raw.slice(0, 50);
+})();
+
+const EXPECTED_DOMAIN_PREFIX: Readonly<Record<string, string>> = {
+  "io.neon": "io-neon",
+  "dev.stripe": "dev-stripe",
+  "ai.supabase": "ai-supabase",
+};
+
+oracleProperty({
+  id: "P4 find helpers produce expected server slugs and substitute template URLs",
+  owns: [
+    "src/find.ts#toEntry",
+    "src/find.ts#resolveServerName",
+    "src/find.ts#resolveTemplateUrl",
+  ],
+  law: {
+    statement:
+      "resolveServerName derives the expected lowercase hyphenated slug from domain and server name, resolveTemplateUrl substitutes own keys from values, and real registry.json entries parse cleanly via toEntry.",
+    authority: "tests/find.test.ts and src/find.ts.",
+    limits:
+      "Excludes server names containing the 'com' substring inside words and Object.prototype template keys (tracked in issue #161).",
+  },
+  histories: {
+    arbitrary: fc.record<FindHistory>({
+      domain: fc.constantFrom("io.neon", "dev.stripe", "ai.supabase"),
+      slug: fc.constantFrom("postgres", "billing", "vector-db"),
+      varKey: fc.constantFrom("region", "tenant", "env"),
+      varVal: fc.constantFrom("us-east", "acme", "prod"),
+    }),
+    runs: 15,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(P4_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "substitute template URL and validate registry sample",
+        enters: [P4_STATES.resolvedUrl, P4_STATES.registryChecked],
+        build: () => ({
+          domain: "io.neon",
+          slug: "postgres",
+          varKey: "region",
+          varVal: "us-east",
+        }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => ({
+    expectedUrl: `https://${h.varVal}.example.test/mcp`,
+    allValidRegistryEntries: true,
+    resolvedName: `${EXPECTED_DOMAIN_PREFIX[h.domain]}-${h.slug}`,
+  }),
+  reached: () => [P4_STATES.resolvedUrl, P4_STATES.registryChecked],
+  driver: async (plan, observe) => {
+    const entry = toEntry({
+      server: {
+        name: `${plan.domain}/${plan.slug}`,
+        description: "Test MCP",
+        version: "1.0.0",
+        remotes: [
+          {
+            type: "streamable-http",
+            url: `https://{${plan.varKey}}.example.test/mcp`,
+          },
+        ],
+      },
+    });
+    const resolvedName = entry ? resolveServerName(entry) : "";
+    const resolvedUrl = resolveTemplateUrl(
+      `https://{${plan.varKey}}.example.test/mcp`,
+      { [plan.varKey]: plan.varVal },
+    );
+    const allValidRegistryEntries = REAL_REGISTRY_SAMPLE.every((item) => {
+      const e = toEntry(
+        (item as Record<string, unknown>).server
+          ? (item as { server: Record<string, unknown> })
+          : { server: item as Record<string, unknown> },
+      );
+      return e !== null;
+    });
+    observe("find", {
+      expectedUrl: resolvedUrl,
+      allValidRegistryEntries,
+      resolvedName,
+    });
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "find")?.value;
+    return (
+      differs(
+        "find helpers",
+        "P4 find helpers",
+        actual,
+        expected,
+        "find helper invariant failed",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "template URL left unreplaced",
+      law: "P4 find helpers",
+      history: {
+        constructed: "substitute template URL and validate registry sample",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "find"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  expectedUrl: "https://{region}.example.test/mcp",
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "resolveServerName collapses to fallback 'server'",
+      law: "P4 find helpers",
+      history: {
+        constructed: "substitute template URL and validate registry sample",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "find"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  resolvedName: "server",
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+// ---------------------------------------------------------------------------
+// P5: schema.ts & config.ts round-trip
+
+interface ConfigSchemaHistory {
+  readonly agents: ReadonlyArray<string>;
+  readonly registryMode: "empty" | "custom" | "legacy-migrated";
+}
+
+const P5_STATES = {
+  emptyRegistry: "empty find registries round-tripped",
+  customRegistry: "custom find registry saved and read back",
+  legacyMigrated: "legacy find registry URL migrated and deduplicated",
+  selectedAgents: "selected agents round-tripped",
+} as const;
+
+oracleProperty({
+  id: "P5 schema guards and CLI config round-trip cleanly",
+  owns: [
+    "src/schema.ts#isPrototypeMemberName",
+    "src/schema.ts#isBearerTokenEnvName",
+    "src/config.ts#saveSelectedAgents",
+    "src/config.ts#getLastSelectedAgents",
+    "src/config.ts#saveFindRegistries",
+    "src/config.ts#getFindRegistries",
+  ],
+  law: {
+    statement:
+      "isPrototypeMemberName rejects __proto__/constructor/toString and accepts ordinary names; isBearerTokenEnvName enforces POSIX env identifiers; saveSelectedAgents/getLastSelectedAgents and saveFindRegistries/getFindRegistries round-trip accurately and migrate legacy registry URLs.",
+    authority: "tests/config.test.ts and src/schema.ts.",
+    limits: "Runs inside the sandboxed HOME directory.",
+  },
+  histories: {
+    arbitrary: fc.record<ConfigSchemaHistory>({
+      agents: fc.uniqueArray(
+        fc.constantFrom("cursor", "claude-code", "codex", "opencode"),
+        { minLength: 1, maxLength: 3 },
+      ),
+      registryMode: fc.constantFrom(
+        "empty" as const,
+        "custom" as const,
+        "legacy-migrated" as const,
+      ),
+    }),
+    runs: 12,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(P5_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "empty registry with selected agents",
+        enters: [P5_STATES.emptyRegistry, P5_STATES.selectedAgents],
+        build: () => ({ agents: ["cursor", "codex"], registryMode: "empty" }),
+      },
+      {
+        name: "custom registry with selected agents",
+        enters: [P5_STATES.customRegistry, P5_STATES.selectedAgents],
+        build: () => ({
+          agents: ["claude-code"],
+          registryMode: "custom",
+        }),
+      },
+      {
+        name: "legacy registry migrated and deduplicated",
+        enters: [P5_STATES.legacyMigrated, P5_STATES.selectedAgents],
+        build: () => ({
+          agents: ["opencode"],
+          registryMode: "legacy-migrated",
+        }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => ({
+    protoGuardOk: true,
+    envGuardOk: true,
+    agents: [...h.agents],
+    registries:
+      h.registryMode === "empty"
+        ? []
+        : h.registryMode === "custom"
+          ? [
+              {
+                url: "https://registry.example.test/v0/servers",
+                label: "custom",
+              },
+            ]
+          : [
+              {
+                url: DEFAULT_FIND_REGISTRY_URL,
+                label: DEFAULT_FIND_REGISTRY_LABEL,
+              },
+            ],
+  }),
+  reached: (h) => [
+    P5_STATES.selectedAgents,
+    h.registryMode === "empty"
+      ? P5_STATES.emptyRegistry
+      : h.registryMode === "custom"
+        ? P5_STATES.customRegistry
+        : P5_STATES.legacyMigrated,
+  ],
+  driver: async (plan, observe) => {
+    const xdgDir = mkdtempSync(join(tmpdir(), "add-mcp-config-oracle-"));
+    const prevXdg = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = xdgDir;
+    try {
+      const protoGuardOk =
+        isPrototypeMemberName("__proto__") &&
+        isPrototypeMemberName("constructor") &&
+        isPrototypeMemberName("toString") &&
+        !isPrototypeMemberName("neon") &&
+        !isPrototypeMemberName("my-server");
+      const envGuardOk =
+        isBearerTokenEnvName("NEON_API_KEY") &&
+        isBearerTokenEnvName("_TOKEN_1") &&
+        !isBearerTokenEnvName("123_BAD") &&
+        !isBearerTokenEnvName("BAD-NAME") &&
+        !isBearerTokenEnvName("");
+
+      await saveSelectedAgents([...plan.agents]);
+      const gotAgents = (await getLastSelectedAgents()) ?? [];
+
+      if (plan.registryMode === "custom") {
+        await saveFindRegistries([
+          { url: "https://registry.example.test/v0/servers", label: "custom" },
+        ]);
+      } else if (plan.registryMode === "legacy-migrated") {
+        await saveFindRegistries([
+          { url: LEGACY_FIND_REGISTRY_URL },
+          { url: DEFAULT_FIND_REGISTRY_URL },
+        ]);
+      } else {
+        await saveFindRegistries([]);
+      }
+      const regs = await getFindRegistries();
+
+      observe("cfg", {
+        protoGuardOk,
+        envGuardOk,
+        agents: gotAgents,
+        registries: regs,
+      });
+    } finally {
+      if (prevXdg === undefined) {
+        delete process.env.XDG_CONFIG_HOME;
+      } else {
+        process.env.XDG_CONFIG_HOME = prevXdg;
+      }
+      rmSync(xdgDir, { recursive: true, force: true });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected) => {
+    const actual = trace.find((o) => o.checkpoint === "cfg")?.value;
+    return (
+      differs(
+        "schema & config",
+        "P5 schema guards and config round-trip",
+        actual,
+        expected,
+        "schema guard or config round-trip failed",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "selected agents lost on read",
+      law: "P5 schema guards and config round-trip",
+      history: { constructed: "empty registry with selected agents" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "cfg"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  agents: [],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "custom registry label dropped on round-trip",
+      law: "P5 schema guards and config round-trip",
+      history: { constructed: "custom registry with selected agents" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "cfg"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  registries: [
+                    { url: "https://registry.example.test/v0/servers" },
+                  ],
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
