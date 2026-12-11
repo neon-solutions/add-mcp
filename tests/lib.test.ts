@@ -1672,6 +1672,240 @@ await test("claude-code global auto-approve with bad settings leaves ~/.claude.j
   rmSync(join(home, ".claude"), { recursive: true, force: true });
 });
 
+await test("opencode upsert and list read a config that starts with a byte order mark", async () => {
+  const dir = createTempDir();
+  const path = join(dir, "opencode.jsonc");
+  writeFileSync(
+    path,
+    '\uFEFF{\n  "mcp": {\n    "keep": { "type": "remote", "url": "https://keep.example.com/mcp" }\n  }\n}\n',
+  );
+
+  const installed = upsertServer(
+    "opencode",
+    "example",
+    remote("https://mcp.example.com/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  const list = await listInstalledServers({ agents: ["opencode"], cwd: dir });
+  assert.strictEqual(list[0]?.error, undefined);
+  assert.deepStrictEqual(list[0]?.servers.map((s) => s.serverName).sort(), [
+    "example",
+    "keep",
+  ]);
+});
+
+await test("copilot cli upsert and list read a .mcp.json that starts with a byte order mark", async () => {
+  const dir = createTempDir();
+  const path = join(dir, ".mcp.json");
+  writeFileSync(
+    path,
+    '\uFEFF{"mcpServers":{"keep":{"type":"http","url":"https://keep.example.com/mcp"}}}',
+  );
+
+  const installed = upsertServer(
+    "github-copilot-cli",
+    "example",
+    remote("https://mcp.example.com/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.ok(installed.success, installed.error);
+
+  // Copilot CLI parses the file with JSON.parse, which rejects a BOM.
+  const servers = (
+    JSON.parse(readFileSync(path, "utf-8")) as {
+      mcpServers: Record<string, unknown>;
+    }
+  ).mcpServers;
+  assert.deepStrictEqual(Object.keys(servers).sort(), ["example", "keep"]);
+
+  const list = await listInstalledServers({
+    agents: ["github-copilot-cli"],
+    cwd: dir,
+  });
+  assert.strictEqual(list[0]?.error, undefined);
+  assert.deepStrictEqual(list[0]?.servers.map((s) => s.serverName).sort(), [
+    "example",
+    "keep",
+  ]);
+});
+
+await test("copilot cli upsert refuses a .mcp.json that holds only a closing brace", () => {
+  const dir = createTempDir();
+  const path = join(dir, ".mcp.json");
+  writeFileSync(path, "}\n");
+
+  const installed = upsertServer(
+    "github-copilot-cli",
+    "example",
+    remote("https://mcp.example.com/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.strictEqual(installed.success, false);
+  assert.ok(installed.error?.includes("Invalid JSON"), installed.error);
+  assert.strictEqual(readFileSync(path, "utf-8"), "}\n");
+});
+
+await test("cursor list and remove report a config with a syntax error", async () => {
+  const dir = createTempDir();
+  const content = '{ "mcpServers": { "broken": } }';
+  const path = writeCursorConfig(dir, content);
+
+  const list = await listInstalledServers({ agents: ["cursor"], cwd: dir });
+  assert.deepStrictEqual(list[0]?.servers, []);
+  assert.match(
+    list[0]?.error ?? "",
+    /mcp\.json is not valid JSON: ValueExpected at line 1, column 29/,
+  );
+
+  const removed = removeServer("cursor", "broken", { local: true, cwd: dir });
+  assert.strictEqual(removed.success, false);
+  assert.strictEqual(removed.removed, false);
+  assert.match(removed.error ?? "", /mcp\.json is not valid JSON/);
+  assert.strictEqual(readFileSync(path, "utf-8"), content);
+});
+
+await test("cursor list reports a config whose top level is not an object", async () => {
+  const dir = createTempDir();
+  writeCursorConfig(dir, '[{ "url": "https://keep.example.com/mcp" }]');
+
+  const list = await listInstalledServers({ agents: ["cursor"], cwd: dir });
+  assert.deepStrictEqual(list[0]?.servers, []);
+  assert.match(
+    list[0]?.error ?? "",
+    /does not hold a JSON object at the top level/,
+  );
+});
+
+await test("cursor list, remove, and install refuse an unclosed block comment", async () => {
+  const dir = createTempDir();
+  const content = "/* unclosed";
+  const path = writeCursorConfig(dir, content);
+
+  const list = await listInstalledServers({ agents: ["cursor"], cwd: dir });
+  assert.deepStrictEqual(list[0]?.servers, []);
+  assert.match(
+    list[0]?.error ?? "",
+    /mcp\.json is not valid JSON: UnexpectedEndOfComment at line 1, column 1/,
+  );
+
+  const removed = removeServer("cursor", "neon", { local: true, cwd: dir });
+  assert.strictEqual(removed.success, false);
+  assert.match(removed.error ?? "", /UnexpectedEndOfComment/);
+
+  const installed = upsertServer(
+    "cursor",
+    "neon",
+    remote("https://neon.example.com/mcp"),
+    { local: true, cwd: dir },
+  );
+  assert.strictEqual(installed.success, false);
+  assert.match(installed.error ?? "", /UnexpectedEndOfComment/);
+  assert.strictEqual(readFileSync(path, "utf-8"), content);
+});
+
+await test("cursor list reads empty, comment-only, and byte order mark configs", async () => {
+  for (const content of [
+    "",
+    "// nothing yet\n",
+    '\uFEFF{"mcpServers":{"keep":{"url":"https://keep.example.com/mcp"}},}',
+  ]) {
+    const dir = createTempDir();
+    writeCursorConfig(dir, content);
+    const list = await listInstalledServers({ agents: ["cursor"], cwd: dir });
+    assert.strictEqual(list[0]?.error, undefined, JSON.stringify(content));
+  }
+});
+
+await test("cursor upsert and remove keep a leading UTF-8 BOM at offset 0 on empty and comment-only files", async () => {
+  for (const initial of ["\uFEFF", "\uFEFF// nothing yet\n"]) {
+    const dir = createTempDir();
+    const path = writeCursorConfig(dir, initial);
+    const added = upsertServer(
+      "cursor",
+      "neon",
+      remote("https://neon.example.com/mcp"),
+      { local: true, cwd: dir },
+    );
+    assert.ok(added.success, added.error);
+    const afterAdd = readFileSync(path, "utf-8");
+    assert.ok(afterAdd.startsWith("\uFEFF"), "leading BOM dropped on upsert");
+    assert.ok(!afterAdd.slice(1).includes("\uFEFF"), "BOM displaced into body");
+
+    const removed = removeServer("cursor", "neon", { local: true, cwd: dir });
+    assert.ok(removed.success, removed.error);
+    assert.strictEqual(removed.removed, true);
+    const afterRemove = readFileSync(path, "utf-8");
+    assert.ok(
+      afterRemove.startsWith("\uFEFF"),
+      "leading BOM dropped on remove",
+    );
+    assert.ok(
+      !afterRemove.slice(1).includes("\uFEFF"),
+      "BOM displaced on remove",
+    );
+  }
+});
+
+await test("cursor remove deletes every copy of a repeated server name", async () => {
+  const dir = createTempDir();
+  const path = writeCursorConfig(
+    dir,
+    `{
+  "theme": "dark",
+  "mcpServers": {
+    "neon": { "url": "https://first.example.com/mcp" },
+    "keep": { "url": "https://keep.example.com/mcp" },
+    "neon": { "url": "https://second.example.com/mcp" }
+  }
+}
+`,
+  );
+
+  const removed = removeServer("cursor", "neon", { local: true, cwd: dir });
+  assert.ok(removed.success, removed.error);
+  assert.strictEqual(removed.removed, true);
+
+  const content = readFileSync(path, "utf-8");
+  assert.ok(!content.includes("neon"), content);
+  assert.deepStrictEqual(readJsonc(path), {
+    theme: "dark",
+    mcpServers: { keep: { url: "https://keep.example.com/mcp" } },
+  });
+  const list = await listInstalledServers({ agents: ["cursor"], cwd: dir });
+  assert.deepStrictEqual(
+    list[0]?.servers.map((s) => s.serverName),
+    ["keep"],
+  );
+});
+
+await test("opencode remove leaves a setting inside mcp.servers", async () => {
+  const dir = createTempDir();
+  const path = join(dir, "opencode.jsonc");
+  const content = JSON.stringify({
+    mcp: {
+      note: { type: "remote", url: "https://legacy.example.com/mcp" },
+      servers: {
+        keep: { type: "remote", url: "https://keep.example.com/mcp" },
+        note: "hello",
+      },
+    },
+  });
+  writeFileSync(path, content);
+
+  const list = await listInstalledServers({ agents: ["opencode"], cwd: dir });
+  assert.deepStrictEqual(
+    list[0]?.servers.map((s) => s.serverName),
+    ["keep"],
+  );
+
+  const removed = removeServer("opencode", "note", { local: true, cwd: dir });
+  assert.ok(removed.success, removed.error);
+  assert.strictEqual(removed.removed, false);
+  assert.strictEqual(readFileSync(path, "utf-8"), content);
+});
+
 cleanup();
 
 console.log(`\n${passed} passed, ${failed} failed`);
