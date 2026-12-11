@@ -1319,6 +1319,59 @@ test("E2E: Pi sse install does not write a type field", () => {
 // ============================================
 // E2E Tests: Kilo Code (OpenCode-style JSON)
 // ============================================
+// E2E Tests: Devin
+// ============================================
+
+test("E2E: Install to Devin (local) - remote sse keeps headers", () => {
+  const tempDir = createTempDir();
+  const parsed = parseSource("https://mcp.example.com/sse");
+  const config = buildServerConfig(parsed, {
+    transport: "sse",
+    headers: { Authorization: "Bearer token" },
+  });
+
+  const result = installServerForAgent("example", config, "devin", {
+    local: true,
+    cwd: tempDir,
+  });
+
+  assert.strictEqual(result.success, true);
+
+  const savedConfig = readJsonConfig(
+    join(tempDir, ".devin", "mcp_config.json"),
+  );
+  const mcpServers = savedConfig.mcpServers as Record<string, unknown>;
+  assert.deepStrictEqual(mcpServers.example, {
+    url: "https://mcp.example.com/sse",
+    transport: "sse",
+    headers: { Authorization: "Bearer token" },
+  });
+});
+
+test("E2E: Install to Devin keeps other servers and settings in the file", () => {
+  const tempDir = createTempDir();
+  const configPath = join(tempDir, ".devin", "mcp_config.json");
+  mkdirSync(join(tempDir, ".devin"));
+  writeFileSync(
+    configPath,
+    '{\n  // team servers\n  "mcpServers": {\n    "existing": { "url": "https://e.example.com/mcp", "transport": "http" }\n  }\n}\n',
+  );
+
+  const result = installServerForAgent(
+    "github",
+    buildServerConfig(parseSource("mcp-server-github")),
+    "devin",
+    { local: true, cwd: tempDir },
+  );
+
+  assert.strictEqual(result.success, true);
+  const raw = readFileSync(configPath, "utf-8");
+  assert.ok(raw.includes("// team servers"));
+  const mcpServers = jsonc.parse(raw).mcpServers as Record<string, unknown>;
+  assert.deepStrictEqual(Object.keys(mcpServers), ["existing", "github"]);
+});
+
+// ============================================
 // E2E Tests: Mastra Code
 // ============================================
 

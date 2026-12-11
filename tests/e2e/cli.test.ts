@@ -2610,6 +2610,83 @@ test("E2E CLI: Pi global install falls back to ~/.pi/agent", () => {
   assert.strictEqual("type" in server, false);
 });
 
+test("E2E CLI: Devin project install writes .devin/mcp_config.json", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const result = runCli(
+    [
+      "https://mcp.example.com/mcp",
+      "-a",
+      "devin",
+      "-y",
+      "--name",
+      "devin-remote",
+      "--scopes",
+      "read,write",
+    ],
+    projectDir,
+    homeDir,
+  );
+
+  if (result.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`,
+    );
+  }
+
+  const saved = JSON.parse(
+    readFileSync(join(projectDir, ".devin", "mcp_config.json"), "utf-8"),
+  );
+  assert.deepStrictEqual(saved.mcpServers["devin-remote"], {
+    url: "https://mcp.example.com/mcp",
+    transport: "http",
+    oauthScopes: ["read", "write"],
+  });
+});
+
+test("E2E CLI: Devin global install and remove follow XDG_CONFIG_HOME", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  const xdgDir = createTempDir();
+  const env = { XDG_CONFIG_HOME: xdgDir };
+
+  const install = runCli(
+    ["mcp-server-postgres", "-a", "devin", "-g", "-y", "--name", "pg"],
+    projectDir,
+    homeDir,
+    env,
+  );
+  if (install.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${install.stdout}\nSTDERR:\n${install.stderr}`,
+    );
+  }
+
+  const configPath = join(xdgDir, "devin", "mcp_config.json");
+  const saved = JSON.parse(readFileSync(configPath, "utf-8"));
+  assert.deepStrictEqual(saved.mcpServers.pg, {
+    command: "npx",
+    args: ["-y", "mcp-server-postgres"],
+    transport: "stdio",
+  });
+  assert.strictEqual(existsSync(join(homeDir, ".config", "devin")), false);
+
+  const remove = runCli(
+    ["remove", "pg", "-g", "-a", "devin", "-y"],
+    projectDir,
+    homeDir,
+    env,
+  );
+  if (remove.status !== 0) {
+    throw new Error(
+      `CLI failed.\nSTDOUT:\n${remove.stdout}\nSTDERR:\n${remove.stderr}`,
+    );
+  }
+  const after = JSON.parse(readFileSync(configPath, "utf-8"));
+  assert.deepStrictEqual(after.mcpServers, {});
+});
+
 test("E2E CLI: Mastra alias installs into .mastracode/mcp.json", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();

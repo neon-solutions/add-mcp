@@ -8,6 +8,7 @@ export type AgentType =
   | "claude-desktop"
   | "codex"
   | "cursor"
+  | "devin"
   | "factory-droid"
   | "fx"
   | "gemini-cli"

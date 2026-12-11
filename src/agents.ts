@@ -110,6 +110,20 @@ function getKiloConfigDir(): string {
   return join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "kilo");
 }
 
+/**
+ * Devin reads `$XDG_CONFIG_HOME/devin`, defaulting to `~/.config/devin` on
+ * macOS too, and `%APPDATA%\devin` on Windows.
+ */
+function getDevinConfigDir(): string {
+  if (process.platform === "win32") {
+    return join(
+      process.env.APPDATA || join(home, "AppData", "Roaming"),
+      "devin",
+    );
+  }
+  return join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "devin");
+}
+
 function shortenPath(fullPath: string): string {
   if (fullPath.startsWith(home)) {
     return fullPath.replace(home, "~");
@@ -633,6 +647,31 @@ function transformMastraCodeConfig(
   return remote;
 }
 
+/**
+ * Devin writes an explicit `transport` on every entry, as `devin mcp add`
+ * does. OAuth scopes go in `oauthScopes`.
+ */
+function transformDevinConfig(
+  _serverName: string,
+  config: McpServerConfig,
+): unknown {
+  if (!config.url) {
+    return { ...buildStandardLocal(config), transport: "stdio" };
+  }
+
+  const remote: Record<string, unknown> = {
+    url: config.url,
+    transport: config.type === "sse" ? "sse" : "http",
+  };
+  if (config.headers && Object.keys(config.headers).length > 0) {
+    remote.headers = config.headers;
+  }
+  if (config.oauthScopes && config.oauthScopes.length > 0) {
+    remote.oauthScopes = config.oauthScopes;
+  }
+  return remote;
+}
+
 function headersWithoutAuthorization(
   headers: Record<string, string>,
 ): Record<string, string> {
@@ -1138,6 +1177,22 @@ export const agents: Record<AgentType, AgentConfig> = {
     transformConfig: transformCursorConfig,
   },
 
+  devin: {
+    name: "devin",
+    displayName: "Devin",
+    configPath: join(getDevinConfigDir(), "mcp_config.json"),
+    localConfigPath: ".devin/mcp_config.json",
+    projectDetectPaths: [".devin"],
+    configKey: "mcpServers",
+    format: "json",
+    supportedTransports: ["stdio", "http", "sse"],
+    supportedFields: ["scopes"],
+    detectGlobalInstall: async () => {
+      return existsSync(getDevinConfigDir());
+    },
+    transformConfig: transformDevinConfig,
+  },
+
   "factory-droid": {
     name: "factory-droid",
     displayName: "Factory Droid",
@@ -1595,7 +1650,9 @@ export async function promptForAgents(
     initialValues = defaultToAll ? validAgents : [];
   }
 
-  const selected = await p.multiselect({
+  // clack's Option<AgentType> is a union with one member per agent, and
+  // TypeScript stops matching object literals against unions past 25 members.
+  const selected = await p.multiselect<string>({
     message,
     options: choices,
     required: true,
