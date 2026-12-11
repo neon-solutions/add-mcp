@@ -25,10 +25,10 @@ Laws:
   both `writeYamlConfig` and `removeYamlConfigKey` throw an error and leave the
   file byte-identical.
 
-Limits. Known open bugs tracked in GitHub issue #157 are excluded from Y1/Y2
-inputs: document-end markers (`...`), next-line empty mappings (`mcp_servers:\n  {}`),
-unquoted YAML 1.1 boolean-like keys (`on`, `yes`, `no`, `off`, `true`, `false`),
-and removing the last server when an indented comment sits inside the server map.
+Limits. Document-end markers (`...`), next-line empty mappings
+(`mcp_servers:\n  {}`), unquoted YAML 1.1 boolean-like keys (`on`, `yes`, `no`,
+`off`, `true`, `false`), and indented comments inside empty maps are excluded
+from Y1/Y2 inputs.
 */
 
 import "./home-sandbox.mjs";

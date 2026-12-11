@@ -1,9 +1,9 @@
 /*
-This oracle owns round-trip server management across all 25 supported agents in
+This oracle owns round-trip server management across all supported agents in
 `src/agents.ts`, `src/installer.ts`, `src/reader.ts`, and `src/lib.ts`.
 
 Laws:
-- A1, all 25 agents round-trip upsert -> list -> identity -> update -> remove.
+- A1, all supported agents round-trip upsert -> list -> identity -> update -> remove.
   For every agent in `getAgentTypes()` and every transport in
   `agent.supportedTransports`, installing two servers, reading them back via
   `listInstalledServers`, updating one, and removing it twice preserves the
@@ -162,7 +162,7 @@ const RT_CONSTRUCTED: ReadonlyArray<ConstructedHistory<RoundTripHistory>> =
       ? RT_STATES.localAgent
       : RT_STATES.globalOnlyAgent;
     return {
-      name: `${agentType} (${transport}${withExtra ? " + extra" : ""})`,
+      name: `${agentType} round-trip`,
       enters: [
         `agent ${agentType}`,
         transportState,
@@ -181,7 +181,7 @@ const RT_CONSTRUCTED: ReadonlyArray<ConstructedHistory<RoundTripHistory>> =
 const TIMEOUT = 30_000;
 
 oracleProperty({
-  id: "A1 all 25 agents round-trip upsert, list, identity, update, and remove",
+  id: "A1 all supported agents round-trip upsert, list, identity, update, and remove",
   owns: [
     "src/agents.ts#getAgentTypes",
     "src/installer.ts#installServerForAgent",
@@ -194,7 +194,7 @@ oracleProperty({
     statement:
       "For every supported agent and every transport in its supportedTransports, upserting two servers, updating one, and removing it twice succeeds, preserves the sibling server and extra headers/env values, computes canonical identities via extractServerIdentity, and returns removed: true then removed: false.",
     authority:
-      "README.md agent table and web/content/docs/03-sdk/01-reference.mdx SDK contract across all 25 agents.",
+      "README.md agent table and web/content/docs/03-sdk/01-reference.mdx SDK contract across all supported agents.",
     limits:
       "Uses project scope for project-capable agents and global scope for global-only agents. Excludes literal Authorization headers (rejected by fx by design) and known issues #155/#158/#159.",
   },
@@ -319,7 +319,7 @@ oracleProperty({
     return (
       differs(
         "agent round-trip",
-        "A1 all 25 agents round-trip",
+        "A1 all supported agents round-trip",
         actual,
         {
           upsertsOk: true,
@@ -337,8 +337,8 @@ oracleProperty({
   calibrations: [
     {
       name: "second remove reports removed: true",
-      law: "A1 all 25 agents round-trip",
-      history: { constructed: "antigravity (stdio + extra)" },
+      law: "A1 all supported agents round-trip",
+      history: { constructed: "cursor round-trip" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "lifecycle"

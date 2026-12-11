@@ -897,7 +897,7 @@ oracleProperty({
           ? (item as { server: Record<string, unknown> })
           : { server: item as Record<string, unknown> },
       );
-      return e === null || resolveServerName(e).length > 0;
+      return e !== null && resolveServerName(e).length > 0;
     });
     observe("find", {
       expectedUrl: resolvedUrl,
