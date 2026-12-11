@@ -1560,7 +1560,13 @@ export const agents: Record<AgentType, AgentConfig> = {
     supportedFields: ["timeout"],
     detectGlobalInstall: async () => {
       try {
-        return existsSync(dirname(getOpenClawConfigPath(process.cwd())));
+        const configPath = getOpenClawConfigPath(process.cwd());
+        // A custom config path's parent, such as `~`, proves nothing.
+        return existsSync(
+          openClawEnv("OPENCLAW_CONFIG_PATH")
+            ? configPath
+            : dirname(configPath),
+        );
       } catch {
         // An invalid OPENCLAW_PROFILE still counts as installed, so the
         // install reports the error instead of skipping OpenClaw.

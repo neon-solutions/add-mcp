@@ -125,6 +125,24 @@ await test("detectGlobalAgents keeps OpenClaw when OPENCLAW_PROFILE is invalid",
   }
 });
 
+await test("detectGlobalAgents needs the file at a custom OPENCLAW_CONFIG_PATH", async () => {
+  const saved = process.env.OPENCLAW_CONFIG_PATH;
+  const dir = createTempDir();
+  const configPath = join(dir, "openclaw.json");
+  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  try {
+    assert.ok(!(await detectGlobalAgents()).includes("openclaw"));
+    writeFileSync(configPath, "{}");
+    assert.ok((await detectGlobalAgents()).includes("openclaw"));
+  } finally {
+    if (saved === undefined) {
+      delete process.env.OPENCLAW_CONFIG_PATH;
+    } else {
+      process.env.OPENCLAW_CONFIG_PATH = saved;
+    }
+  }
+});
+
 await test("upsertServer writes a remote server config", () => {
   const dir = createTempDir();
   const result = upsertServer(
