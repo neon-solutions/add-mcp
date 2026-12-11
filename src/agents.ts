@@ -945,12 +945,13 @@ function resolveMcporterConfigPath(
 
 /** Amp reads `settings.json`, or `settings.jsonc` when that is the only file. */
 function resolveAmpConfigPath(
-  _agent: AgentConfig,
+  agent: AgentConfig,
   options: { local: boolean; cwd: string },
 ): string {
-  const jsonPath = options.local
-    ? join(options.cwd, ".amp", "settings.json")
-    : join(getAmpConfigDir(), "settings.json");
+  const jsonPath =
+    options.local && agent.localConfigPath
+      ? join(options.cwd, agent.localConfigPath)
+      : join(getAmpConfigDir(), "settings.json");
   const jsoncPath = `${jsonPath}c`;
   if (!existsSync(jsonPath) && existsSync(jsoncPath)) {
     return jsoncPath;
