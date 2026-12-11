@@ -6,16 +6,22 @@ modules: `src/source-parser.ts`, `src/template.ts`, `src/package-arguments.ts`,
 Laws:
 - P1, `parseSource` classifies remote URLs, packages, and commands with an
   exhaustive, mutually-exclusive remote/local partition and non-empty inferredName.
-- P2, `findTemplateVars`, `hasTemplateVars`, and `resolveTemplates` agree on
-  variable presence, prompt each unique variable once in first-occurrence order,
-  and substitute safe literal values cleanly.
-- P3, `buildPackageArgumentsArgvNonInteractive` produces deterministic argv for
-  named and positional arguments with defaults, and throws on missing required args.
+- P2, `findTemplateVars`, `hasTemplateVars`, `resolveTemplates`,
+  `resolveRecordTemplates`, `resolveArrayTemplates`, and
+  `substituteTemplatePlaceholders` agree on variable presence, prompt each
+  distinct variable once in occurrence order, substitute literal values cleanly,
+  and abort cleanly with `cancelled: true` on symbol cancel.
+- P3, `definitionsFromPackage`, `buildPackageArgumentsArgvNonInteractive`, and
+  `buildPackageArgumentsArgvInteractive` emit normalized flags for named args,
+  split repeated positionals on commas, expand templates or emit
+  `<your-variable-value-here>` for required/positional gaps, omit unset optional
+  named args non-interactively, and return `cancelled: true` on symbol cancel.
 - P4, `find` helpers (`toEntry`, `resolveServerName`, `resolveTemplateUrl`)
   satisfy registry invariants on generated entries and on real `registry.json`.
 - P5, `schema.ts` helpers (`isPrototypeMemberName`, `isBearerTokenEnvName`) and
-  `config.ts` (`readConfig`, `writeConfig`, `getFindRegistries`,
-  `saveSelectedAgents`, `getLastSelectedAgents`) round-trip cleanly.
+  `config.ts` (`saveSelectedAgents`, `getLastSelectedAgents`,
+  `saveFindRegistries`, `getFindRegistries`) round-trip cleanly under an
+  isolated `XDG_CONFIG_HOME`.
 
 Limits. Excludes known bugs tracked in GitHub issues:
 - #156: `$` replacement patterns and overlapping placeholders in `resolveTemplates`.

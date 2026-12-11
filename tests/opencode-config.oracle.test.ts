@@ -181,14 +181,17 @@ function resolve(h: History): Plan {
 
 function model(plan: Plan) {
   const names = new Set(plan.startNames);
+  let fileExists = plan.startText !== null;
   return {
     steps: plan.steps.map((step) => {
       if (step.kind === "upsert") {
         names.add(step.name);
+        fileExists = true;
       } else {
         names.delete(step.name);
       }
       return {
+        fileExists,
         names: [...names].sort(),
         layout: plan.expectedLayout,
         commentMarker: plan.commentMarker,
@@ -440,7 +443,16 @@ oracleProperty({
         "OpenCode operation did not succeed",
       );
       if (okDiff) return okDiff;
-      if (!rec.fileExists) continue;
+
+      const existsDiff = differs(
+        `step ${i} fileExists`,
+        "O1 OpenCode layout preservation",
+        rec.fileExists,
+        exp.fileExists,
+        "OpenCode config file existence disagreed with model",
+      );
+      if (existsDiff) return existsDiff;
+      if (!exp.fileExists) continue;
 
       if (exp.layout === "v2") {
         const layDiff = differs(

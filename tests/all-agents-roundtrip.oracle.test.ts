@@ -7,8 +7,9 @@ Laws:
   For every agent in `getAgentTypes()` and every transport in
   `agent.supportedTransports`, installing two servers, reading them back via
   `listInstalledServers`, updating one, and removing it twice preserves the
-  sibling server, computes the canonical `identity`, returns `removed: true` on
-  the first remove and `removed: false` on the second.
+  sibling server and extra headers/env values, computes the canonical `identity`,
+  and returns `removed: true` on the first remove and `removed: false` on the
+  second.
 - A2, GitHub Copilot CLI folds bare root server maps into `mcpServers` and
   rewrites JSONC to strict JSON.
 - A3, Claude Code `autoApproveTools` merges permissions into
