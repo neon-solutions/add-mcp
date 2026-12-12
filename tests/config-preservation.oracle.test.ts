@@ -111,7 +111,7 @@ TOML string, starting files are well-formed: no malformed JSONC, no root
 array, no `mcpServers` of the wrong type, and no dates or integers beyond
 2^53. Server urls and commands are never empty. Every server-map entry is a
 table: `listInstalledServers` skips an entry that is not (null, a string, a
-number, a boolean, a list), while `removeServer` reports it `removed: true`
+number, a boolean), while `removeServer` reports it `removed: true`
 and deletes it. The `mcpServers` key itself is never repeated: the writers
 edit its first copy, or fail when that copy is an array, while
 `listInstalledServers` reads the last. What upsert and remove do to an unreadable file is not checked. JSON
@@ -440,8 +440,8 @@ interface Plan {
   };
   /** No config file, but its project directory exists. */
   readonly directoryOnly: boolean;
-  /** Names the starting server map holds twice; the later copy is the entry. */
-  readonly repeated: ReadonlyArray<string>;
+  /** A name the starting server map holds twice; the later copy is the entry. */
+  readonly repeated: string | undefined;
   readonly servers: ReadonlyArray<{
     readonly name: string;
     readonly entry: Data;
@@ -572,7 +572,7 @@ function resolve(history: History): Plan {
         readable: true,
       },
       directoryOnly: false,
-      repeated: [],
+      repeated: undefined,
       servers: [],
       mapPresent: false,
       outsideMarkers: comments.map((_, i) => i),
@@ -695,7 +695,7 @@ function resolve(history: History): Plan {
         }
       : null,
     directoryOnly: !history.filePresent && history.directoryPresent,
-    repeated: history.filePresent && repeated !== undefined ? [repeated] : [],
+    repeated: history.filePresent ? repeated : undefined,
     servers: history.filePresent && !unreadable ? startServers : [],
     mapPresent: history.filePresent && history.mapPresent,
     outsideMarkers: history.filePresent ? outsideMarkers : [],
@@ -731,7 +731,7 @@ function model(plan: Plan): Expected {
       { source: { start: s.entry }, markers: s.markers },
     ]),
   );
-  let repeated = new Set(plan.repeated);
+  let repeated = plan.repeated;
   // An upsert creates the config file and its parent directories (reference
   // docs line 22); no call deletes a directory.
   let directory = plan.start !== null || plan.directoryOnly;
@@ -747,8 +747,8 @@ function model(plan: Plan): Expected {
       // A call on a name the map repeats rewrites the whole map (decision
       // 2026-12-02, #147): no copy repeats after it, and no comment inside
       // another entry is owed from then on.
-      if (!refused && repeated.has(step.name)) {
-        repeated = new Set();
+      if (!refused && step.name === repeated) {
+        repeated = undefined;
         for (const [name, v] of installed)
           installed.set(name, { ...v, markers: [] });
       }
@@ -817,7 +817,7 @@ function reached(plan: Plan): Array<string> {
   if (plan.start === null) states.add(STATES.fileAbsent);
   else if (!plan.mapPresent) states.add(STATES.mapAbsent);
   if (plan.directoryOnly) states.add(STATES.directoryOnly);
-  if (plan.repeated.length > 0) states.add(STATES.repeatedMap);
+  if (plan.repeated !== undefined) states.add(STATES.repeatedMap);
   if (plan.start !== null && !plan.start.readable)
     states.add(STATES.unreadable);
   if (
@@ -853,15 +853,15 @@ function reached(plan: Plan): Array<string> {
   );
   for (const s of plan.servers)
     if (isPrototypeName(s.name)) states.add(STATES.prototypeName);
-  let repeated = new Set(plan.repeated);
+  let repeated = plan.repeated;
   for (const step of plan.steps) {
     if (isPrototypeName(step.name)) states.add(STATES.prototypeName);
     if (
-      repeated.has(step.name) &&
+      step.name === repeated &&
       !(step.kind === "upsert" && isPrototypeName(step.name))
     ) {
       states.add(STATES.repeatedTarget);
-      repeated = new Set();
+      repeated = undefined;
     }
     if ([...commented].some((n) => n !== step.name))
       states.add(STATES.siblingComment);
@@ -1527,9 +1527,10 @@ const keepServer = (
 const freshName = (servers: ReadonlyArray<StoredServer>) =>
   ORDINARY_NAMES.find((n) => !servers.some((s) => s.name === n)) ?? "neon";
 
-// A Cursor map that repeats "neon", beside "keep" with a comment inside, and
-// a comment in every outside slot: first a call on another name, which edits
-// in place, then the same kind of call on "neon", which rewrites the map.
+// A Cursor map that repeats "neon", beside "keep" with a comment inside and
+// "github", and a comment in every outside slot: first the call on "github",
+// which edits the present entry in place, then the same kind of call on
+// "neon", which rewrites the map.
 const repeatedName = (base: History, upsert: boolean): History => ({
   ...base,
   agent: "cursor",
@@ -1539,6 +1540,7 @@ const repeatedName = (base: History, upsert: boolean): History => ({
   servers: [
     keepServer(base, { name: "neon" }),
     keepServer(base, { name: "keep", comment: true }),
+    keepServer(base, { name: "github", comment: false }),
   ],
   repeatFirst: true,
   comments: { top: true, beforeMap: true, afterMap: true, end: true },
@@ -1958,8 +1960,9 @@ const AUTHORITY = {
 } as const;
 const ORDINARY_LIMITS =
   "This property draws printable strings and keys other than type, url, and command; names and keys that shadow Object.prototype, control characters, and server-like top-level tables are in the edge-inputs property of the same law.";
-const TOML_LIMITS =
-  "TOML comments, number types (1.0 becomes 1), and value spelling are not checked; no document promises them for Codex or Grok Build. Starting files are well-formed TOML or JSONC; server urls and commands are never empty; dates and integers beyond 2^53 are not generated; JSON files hold no __proto__ key (jsonc-parser drops it); every server-map entry is a table, because listInstalledServers skips an entry that is not (null, a string, a number, a boolean, a list) while removeServer reports it removed: true and deletes it; the mcpServers key itself is never repeated, because the writers edit its first copy, or fail when that copy is an array, while listInstalledServers reads the last. Project installs only.";
+const SHAPE_LIMITS =
+  "Every server-map entry is a table, because listInstalledServers skips an entry that is not (null, a string, a number, a boolean) while removeServer reports it removed: true and deletes it; the mcpServers key itself is never repeated, because the writers edit its first copy, or fail when that copy is an array, while listInstalledServers reads the last.";
+const TOML_LIMITS = `TOML comments, number types (1.0 becomes 1), and value spelling are not checked; no document promises them for Codex or Grok Build. Starting files are well-formed TOML or JSONC; server urls and commands are never empty; dates and integers beyond 2^53 are not generated; JSON files hold no __proto__ key (jsonc-parser drops it). ${SHAPE_LIMITS} Project installs only.`;
 
 oracleProperty({
   id: "L1 upsert keeps the rest",
@@ -2163,7 +2166,7 @@ oracleProperty({
   owns: ["src/reader.ts#listInstalledServers"],
   law: {
     statement:
-      "For every history on a project config, including names and keys that shadow Object.prototype, strings with control characters, and top-level tables that carry a type, url, or command string, after each call listInstalledServers reports the agent with no error and lists exactly the servers installed so far, each with its stored entry; auto-detection reports the agent exactly while its project directory exists.",
+      "For every history on a project config, including names and keys that shadow Object.prototype, strings with control characters, and top-level tables that carry a type, url, or command string, after each call listInstalledServers reports the agent with no error and lists exactly the servers installed so far, each with its stored entry.",
     authority: AUTHORITY.list,
     limits: `The identity, configPath, scope, and detected fields are not checked. ${TOML_LIMITS}`,
   },
@@ -2193,8 +2196,7 @@ oracleProperty({
     statement:
       "For every .cursor/mcp.json that jsonc-parser reads without error, after each upsertServer or removeServer every comment outside mcpServers is still in the file, and when mcpServers already existed the text before and after its value is byte-identical.",
     authority: AUTHORITY.comments,
-    limits:
-      "Comments between two server entries and on an entry's own line are not generated; which entry owns them is undecided. The whitespace of other entries inside mcpServers is not compared. Comments inside other servers' entries are checked by the next property.",
+    limits: `Comments between two server entries and on an entry's own line are not generated; which entry owns them is undecided. The whitespace of other entries inside mcpServers is not compared. Comments inside other servers' entries are checked by the next property. ${SHAPE_LIMITS}`,
   },
   histories: {
     arbitrary: cursorOnly,
@@ -2263,8 +2265,7 @@ oracleProperty({
     statement:
       "For every .cursor/mcp.json that jsonc-parser reads without error, after each upsertServer or removeServer every comment inside another server's entry is still in the file.",
     authority: AUTHORITY.comments,
-    limits:
-      "Comments between two server entries and on an entry's own line are not generated. A comment inside the replaced or removed entry may go or stay. The whitespace of other entries is not compared. When the server map repeats the call's server name, upsertServer and removeServer rewrite the whole server map, so comments inside other servers' entries are not checked from that call on; the comments outside the map and the text around it are checked by the previous property, and the other servers' data by L1 and L2.",
+    limits: `Comments between two server entries and on an entry's own line are not generated. A comment inside the replaced or removed entry may go or stay. The whitespace of other entries is not compared. When the server map repeats the call's server name, upsertServer and removeServer rewrite the whole server map, so comments inside other servers' entries are not checked from that call on; the comments outside the map and the text around it are checked by the previous property, and the other servers' data by L1 and L2. ${SHAPE_LIMITS}`,
   },
   histories: {
     arbitrary: cursorOnly,
