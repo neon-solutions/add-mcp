@@ -12,8 +12,11 @@ removeServer("codex", "neon", { local: true, cwd })
 // → { success: true, removed: true }; .codex/config.toml parses to the old data without mcp_servers.neon
 await listInstalledServers({ agents: ["grok-build"], cwd })
 // → exactly the servers installed so far, each with its stored entry
+await listInstalledServers({ cwd })
+// → Cursor with no servers when the project has .cursor/ and no .cursor/mcp.json
 upsertServer("cursor", "neon", config, { local: true, cwd })
-// → every comment outside mcpServers, and inside other servers' entries, is still in the file
+// → every comment outside mcpServers is still in the file, and so is every comment
+//   inside other servers' entries when mcpServers does not repeat "neon"
 ```
 
 Why can't a writer parse the file, merge the server in, and print the result
@@ -36,7 +39,7 @@ The laws, each in its own property:
   reference entry. The reference entry carries the caller's `url`, or its
   `command` and `args`. Docs, SDK reference (web/content/docs/03-sdk/01-reference.mdx:22):
   "Reinstalling an existing name replaces the entire entry rather than merging
-  fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:62.
+  fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:88.
   The exception is a name that is an `Object.prototype` property. Decision by
   Andre Landgraf (GitHub andrelandgraf), 2026-12-02: `upsertServer` refuses
   such a name with `success: false` and an error naming the server, and the
@@ -45,23 +48,33 @@ The laws, each in its own property:
   `removeServer` returns `success: true` and `removed: true` exactly when the
   server map held that name. The file then parses to its data before the
   call without the target entry. A missing file stays missing (reference
-  docs line 46; tests/formats-remove.test.ts:65, tests/lib.test.ts:200).
+  docs line 46; tests/formats-remove.test.ts:65, tests/lib.test.ts:224).
 - L3, list follows the file. After every call, `listInstalledServers`,
   with the agent named and with auto-detection, reports the agent with no
   error. It lists exactly the starting servers plus the names upserted and
   not removed since, each with its starting entry or with the reference
-  entry of its latest upsert. Auto-detection leaves the agent out while its
-  config file does not exist. A config that cannot be read is listed with
-  no servers and its error set (reference docs lines 60 and 70).
+  entry of its latest upsert. Auto-detection reports the agent exactly while
+  its project directory (`.cursor/`, `.codex/`, `.grok/`) exists, with no
+  servers while that directory holds no config file (README.md:121
+  "Detects project-level config files (`.cursor/`, `.vscode/`, `.mcp.json`,
+  etc.)"; web/content/docs/01-quickstart.mdx:16). A config that cannot be
+  read is listed with no servers and its error set (reference docs lines 60
+  and 70).
 - L4, Cursor keeps comments. For every `.cursor/mcp.json` that jsonc-parser
   reads without error, every comment outside `mcpServers` survives each call,
   and so does every comment inside another server's entry. When `mcpServers`
   already existed, the text before and after its value is byte-identical
-  (src/formats/json.ts:125 "Preserves comments and formatting when possible";
-  tests/formats-remove.test.ts:114).
+  (src/formats/json.ts:159 "Preserves comments and formatting when possible";
+  tests/formats-remove.test.ts:114). A map that repeats the call's server
+  name is rewritten whole. Decision by Andre Landgraf (GitHub andrelandgraf),
+  2026-12-02: `jsonc.modify` edits the first copy and agents read the last,
+  so the writer replaces the whole map (#147); CHANGELOG.md:8 says `remove`
+  keeps no comment inside that map. Comments inside other entries are not
+  owed from that call on; the outside comments, the text around the map,
+  and (L1, L2) the other servers' data still are.
 - L5, no throw. For every history, `upsertServer` and `removeServer` return
   `{ success, path }` instead of throwing, and `listInstalledServers`
-  resolves (README.md:545; reference docs line 40).
+  resolves (README.md:554; reference docs line 40).
 
 L1 to L3 each run as two properties over one domain. The ordinary property
 draws printable strings and ordinary keys. The edge-inputs property adds
@@ -74,11 +87,12 @@ comments inside other entries.
 How the oracle knows: the history grammar generates a starting file from
 data (other top-level keys with strings, numbers, booleans, null in JSON,
 homogeneous lists, nested tables; existing servers, some with extra keys; on
-Cursor, comments in each slot and compact or expanded entries) and up to
-four upserts or removes. A starting file can also be missing, hold only
-comments, or (TOML) end in an unterminated string. The model walks the plan
-and lists the names each step leaves installed and the comments that must
-survive. The driver writes the file, calls the public API, and after each
+Cursor, comments in each slot, compact or expanded entries, and an earlier
+copy of the first server's name) and up to four upserts or removes. A
+starting file can also be missing, with or without its project directory,
+hold only comments, or (TOML) end in an unterminated string. The model walks
+the plan and lists the names each step leaves installed and the comments
+that must survive. The driver writes the file, calls the public API, and after each
 call records the result, the file parsed by `JSON.parse` over
 `jsonc.stripComments` (own `__proto__` keys kept) or by `smol-toml`, the
 comments present, the text around `mcpServers`, and both list forms. The
@@ -95,7 +109,12 @@ document says which entry such a comment belongs to. The whitespace of other
 entries inside `mcpServers` is not compared. Apart from the unterminated
 TOML string, starting files are well-formed: no malformed JSONC, no root
 array, no `mcpServers` of the wrong type, and no dates or integers beyond
-2^53. Server urls and commands are never empty. What upsert and remove do to an unreadable file is not checked. JSON
+2^53. Server urls and commands are never empty. Every server-map entry is a
+table: `listInstalledServers` skips an entry that is not (null, a string, a
+number, a boolean, a list), while `removeServer` reports it `removed: true`
+and deletes it. The `mcpServers` key itself is never repeated: the writers
+edit its first copy, or fail when that copy is an array, while
+`listInstalledServers` reads the last. What upsert and remove do to an unreadable file is not checked. JSON
 starting files hold no `__proto__` key and no server of that name:
 jsonc-parser, which add-mcp reads JSON with, drops the key, so `list` cannot
 show it. The list's identity and `configPath` fields are not compared.
@@ -149,6 +168,7 @@ const AGENTS = {
   },
 } as const;
 type Agent = keyof typeof AGENTS;
+const ALL_AGENTS: ReadonlyArray<Agent> = ["cursor", "codex", "grok-build"];
 
 // Every own property name of Object.prototype in Node 22+.
 const PROTOTYPE_NAMES = [
@@ -246,12 +266,16 @@ interface Step {
 interface History {
   readonly agent: Agent;
   readonly filePresent: boolean;
+  /** Without a config file: whether its project directory (`.cursor/`, ...) exists. */
+  readonly directoryPresent: boolean;
   /** "comments only": JSON comments and no members, TOML empty; "unreadable": TOML with a syntax error. */
   readonly body: "data" | "comments only" | "unreadable";
   readonly mapPresent: boolean;
   readonly mapAt: number;
   readonly rest: ReadonlyArray<readonly [string, Value]>;
   readonly servers: ReadonlyArray<StoredServer>;
+  /** JSON: the server map starts with an earlier copy of the first server's name. */
+  readonly repeatFirst: boolean;
   readonly comments: {
     readonly top: boolean;
     readonly beforeMap: boolean;
@@ -370,6 +394,7 @@ function grammar(options: { agents: ReadonlyArray<Agent>; edge: boolean }) {
   return fc.record({
     agent: fc.constantFrom(...options.agents),
     filePresent: mostly,
+    directoryPresent: fc.boolean(),
     body: fc.oneof(
       { weight: 8, arbitrary: fc.constant("data" as const) },
       { weight: 1, arbitrary: fc.constant("comments only" as const) },
@@ -379,6 +404,10 @@ function grammar(options: { agents: ReadonlyArray<Agent>; edge: boolean }) {
     mapAt: fc.nat({ max: 3 }),
     rest: fields(value),
     servers: fc.uniqueArray(server, { selector: (s) => s.name, maxLength: 3 }),
+    repeatFirst: fc.oneof(
+      { weight: 3, arbitrary: fc.constant(false) },
+      { weight: 1, arbitrary: fc.constant(true) },
+    ),
     comments: fc.record({
       top: fc.boolean(),
       beforeMap: fc.boolean(),
@@ -409,6 +438,10 @@ interface Plan {
     readonly data: Data;
     readonly readable: boolean;
   };
+  /** No config file, but its project directory exists. */
+  readonly directoryOnly: boolean;
+  /** Names the starting server map holds twice; the later copy is the entry. */
+  readonly repeated: ReadonlyArray<string>;
   readonly servers: ReadonlyArray<{
     readonly name: string;
     readonly entry: Data;
@@ -538,6 +571,8 @@ function resolve(history: History): Plan {
         data: table([]),
         readable: true,
       },
+      directoryOnly: false,
+      repeated: [],
       servers: [],
       mapPresent: false,
       outsideMarkers: comments.map((_, i) => i),
@@ -545,6 +580,11 @@ function resolve(history: History): Plan {
       steps,
     };
   }
+  // TOML refuses a repeated key, so only a JSON map repeats a name.
+  const repeated =
+    !toml && history.mapPresent && history.repeatFirst
+      ? servers[0]?.server.name
+      : undefined;
   const serverMarkers: Array<ReadonlyArray<number>> = [];
   const outsideMarkers: Array<number> = [];
   let next = 0;
@@ -599,6 +639,12 @@ function resolve(history: History): Plan {
         serverMarkers.push(inside);
         return entry;
       });
+      // The earlier copy differs from the entry, so a reader or writer that
+      // takes the first copy shows in the list or the file.
+      if (repeated !== undefined)
+        entries.unshift(
+          `    ${jsonString(repeated)}: {\n      "url": "earlier copy"\n    }`,
+        );
       const map =
         entries.length === 0 ? "{}" : `{\n${entries.join(",\n")}\n  }`;
       let member = `  ${jsonString(spec.key)}: ${map}`;
@@ -648,6 +694,8 @@ function resolve(history: History): Plan {
           readable: !unreadable,
         }
       : null,
+    directoryOnly: !history.filePresent && history.directoryPresent,
+    repeated: history.filePresent && repeated !== undefined ? [repeated] : [],
     servers: history.filePresent && !unreadable ? startServers : [],
     mapPresent: history.filePresent && history.mapPresent,
     outsideMarkers: history.filePresent ? outsideMarkers : [],
@@ -666,6 +714,8 @@ interface ExpectedStep {
   readonly installed: ReadonlyArray<readonly [string, EntrySource]>;
   readonly outsideMarkers: ReadonlyArray<number>;
   readonly insideMarkers: ReadonlyArray<number>;
+  /** The agent's project directory exists, so auto-detection reports the agent. */
+  readonly directory: boolean;
 }
 interface Expected {
   readonly steps: ReadonlyArray<ExpectedStep>;
@@ -681,12 +731,27 @@ function model(plan: Plan): Expected {
       { source: { start: s.entry }, markers: s.markers },
     ]),
   );
+  let repeated = new Set(plan.repeated);
+  // An upsert creates the config file and its parent directories (reference
+  // docs line 22); no call deletes a directory.
+  let directory = plan.start !== null || plan.directoryOnly;
   return {
     steps: plan.steps.map((step, i) => {
-      if (step.kind === "remove") installed.delete(step.name);
       // A name that is an Object.prototype property is refused (decision below).
-      else if (!isPrototypeName(step.name))
+      const refused = step.kind === "upsert" && isPrototypeName(step.name);
+      if (step.kind === "remove") installed.delete(step.name);
+      else if (!refused) {
         installed.set(step.name, { source: { upsert: i }, markers: [] });
+        directory = true;
+      }
+      // A call on a name the map repeats rewrites the whole map (decision
+      // 2026-12-02, #147): no copy repeats after it, and no comment inside
+      // another entry is owed from then on.
+      if (!refused && repeated.has(step.name)) {
+        repeated = new Set();
+        for (const [name, v] of installed)
+          installed.set(name, { ...v, markers: [] });
+      }
       return {
         installed: [...installed]
           .map(([name, v]) => [name, v.source] as const)
@@ -695,6 +760,7 @@ function model(plan: Plan): Expected {
         insideMarkers: [...installed.values()]
           .flatMap((v) => v.markers)
           .sort((a, b) => a - b),
+        directory,
       };
     }),
   };
@@ -710,6 +776,9 @@ const STATES = {
   removeAbsent: "remove of an absent name",
   mapAbsent: "file without a server map",
   fileAbsent: "no config file",
+  directoryOnly: "project directory without a config file",
+  repeatedMap: "server map that repeats a name",
+  repeatedTarget: "call on a name the server map repeats",
   mapEmptied: "remove of the last server",
   prototypeName: "server name that shadows Object.prototype",
   prototypeKey: "config key that shadows Object.prototype",
@@ -747,6 +816,8 @@ function reached(plan: Plan): Array<string> {
   );
   if (plan.start === null) states.add(STATES.fileAbsent);
   else if (!plan.mapPresent) states.add(STATES.mapAbsent);
+  if (plan.directoryOnly) states.add(STATES.directoryOnly);
+  if (plan.repeated.length > 0) states.add(STATES.repeatedMap);
   if (plan.start !== null && !plan.start.readable)
     states.add(STATES.unreadable);
   if (
@@ -782,8 +853,16 @@ function reached(plan: Plan): Array<string> {
   );
   for (const s of plan.servers)
     if (isPrototypeName(s.name)) states.add(STATES.prototypeName);
+  let repeated = new Set(plan.repeated);
   for (const step of plan.steps) {
     if (isPrototypeName(step.name)) states.add(STATES.prototypeName);
+    if (
+      repeated.has(step.name) &&
+      !(step.kind === "upsert" && isPrototypeName(step.name))
+    ) {
+      states.add(STATES.repeatedTarget);
+      repeated = new Set();
+    }
     if ([...commented].some((n) => n !== step.name))
       states.add(STATES.siblingComment);
     if (step.kind === "upsert") {
@@ -841,7 +920,7 @@ function readFile(agent: Agent, path: string): FileObservation {
     if (AGENTS[agent].format === "toml")
       return { data: encodeParsed(parseToml(content)) };
     // An empty or comment-only JSONC file is an empty config: add-mcp's own
-    // tests install into one (tests/installer.test.ts:1139).
+    // tests install into one (tests/installer.test.ts:1691).
     const json = jsonc.stripComments(content);
     return {
       data: json.trim() === "" ? table([]) : encodeParsed(JSON.parse(json)),
@@ -952,6 +1031,8 @@ async function driver(
         throw new Error(
           `oracle setup: the starting file does not parse as the plan says:\n${plan.start.text}`,
         );
+    } else if (plan.directoryOnly) {
+      mkdirSync(dirname(path));
     }
     if (spec.format === "json") observe("start text", readText(path));
     for (const [step, call] of plan.steps.entries()) {
@@ -1261,7 +1342,6 @@ function checkList(
   const { steps } = records(plan, trace);
   for (const [i, owed] of expected.steps.entries()) {
     const record = steps[i] ?? {};
-    const fileExists = record.file !== undefined && !("absent" in record.file);
     let want: unknown;
     if (plan.start !== null && !plan.start.readable) {
       // A config that cannot be read is listed with no servers and its error.
@@ -1301,13 +1381,11 @@ function checkList(
       "listInstalledServers({ agents: [agent] }) does not list exactly the installed servers with their stored entries",
     );
     if (named) return named;
-    // Auto-detection finds a project agent by its config directory, which
-    // exists exactly when the config file does in these histories.
     const detected = differs(
       `detected list after step ${i}`,
       LAW.list,
       listed(record.detected),
-      fileExists ? want : { present: false },
+      owed.directory ? want : { present: false },
       "listInstalledServers({ cwd }) does not list the detected agent with exactly its installed servers",
     );
     if (detected) return detected;
@@ -1414,22 +1492,22 @@ function checkNoThrow(plan: Plan, trace: ReadonlyArray<Observation>): Verdict {
 // Constructed histories. Each overrides only fields that the grammar
 // generates, with values the grammar can produce.
 
-const firstStep = (base: History, step: Partial<Step>): ReadonlyArray<Step> => {
-  const [head, ...tail] = base.steps;
-  const first: Step = {
-    ...(head ?? {
-      upsert: true,
-      name: "neon",
-      remote: true,
-      transport: "http",
-      target: "u",
-      args: [],
-      pairs: [],
-    }),
-    ...step,
-  };
-  return [first, ...tail];
-};
+const stepFrom = (base: History, step: Partial<Step>): Step => ({
+  ...(base.steps[0] ?? {
+    upsert: true,
+    name: "neon",
+    remote: true,
+    transport: "http",
+    target: "u",
+    args: [],
+    pairs: [],
+  }),
+  ...step,
+});
+const firstStep = (base: History, step: Partial<Step>): ReadonlyArray<Step> => [
+  stepFrom(base, step),
+  ...base.steps.slice(1),
+];
 const keepServer = (
   base: History,
   overrides: Partial<StoredServer> = {},
@@ -1448,6 +1526,39 @@ const keepServer = (
 });
 const freshName = (servers: ReadonlyArray<StoredServer>) =>
   ORDINARY_NAMES.find((n) => !servers.some((s) => s.name === n)) ?? "neon";
+
+// A Cursor map that repeats "neon", beside "keep" with a comment inside, and
+// a comment in every outside slot: first a call on another name, which edits
+// in place, then the same kind of call on "neon", which rewrites the map.
+const repeatedName = (base: History, upsert: boolean): History => ({
+  ...base,
+  agent: "cursor",
+  filePresent: true,
+  body: "data",
+  mapPresent: true,
+  servers: [
+    keepServer(base, { name: "neon" }),
+    keepServer(base, { name: "keep", comment: true }),
+  ],
+  repeatFirst: true,
+  comments: { top: true, beforeMap: true, afterMap: true, end: true },
+  steps: [
+    stepFrom(base, { upsert, name: "github" }),
+    stepFrom(base, { upsert, name: "neon" }),
+  ],
+});
+const REPEATED_CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
+  {
+    name: "a repeated name, then an upsert of it",
+    enters: [STATES.repeatedMap, STATES.repeatedTarget, STATES.siblingComment],
+    build: (base): History => repeatedName(base, true),
+  },
+  {
+    name: "a repeated name, then a remove of it",
+    enters: [STATES.repeatedMap, STATES.repeatedTarget, STATES.siblingComment],
+    build: (base): History => repeatedName(base, false),
+  },
+];
 
 const ORDINARY_CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
   {
@@ -1518,9 +1629,29 @@ const ORDINARY_CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
     build: (base): History => ({
       ...base,
       filePresent: false,
+      directoryPresent: false,
       steps: firstStep(base, { upsert: true }),
     }),
   },
+  // A remove of an absent name leaves the file missing, so the list after it
+  // sees the project directory alone.
+  ...ALL_AGENTS.map(
+    (agent): ConstructedHistory<History> => ({
+      name: `a ${agent} project directory without its config file`,
+      enters: [STATES.directoryOnly],
+      build: (base): History => ({
+        ...base,
+        agent,
+        filePresent: false,
+        directoryPresent: true,
+        steps: firstStep(base, {
+          upsert: false,
+          name: freshName(base.servers),
+        }),
+      }),
+    }),
+  ),
+  ...REPEATED_CONSTRUCTED,
   {
     name: "remove the last server",
     enters: [STATES.mapEmptied],
@@ -1723,6 +1854,7 @@ const CURSOR_CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
       steps: firstStep(base, { upsert: true }),
     }),
   },
+  ...REPEATED_CONSTRUCTED,
 ];
 
 // ---------------------------------------------------------------------------
@@ -1799,7 +1931,6 @@ const calibrations = {
 // ---------------------------------------------------------------------------
 // Properties.
 
-const ALL_AGENTS: ReadonlyArray<Agent> = ["cursor", "codex", "grok-build"];
 const ordinary = grammar({ agents: ALL_AGENTS, edge: false });
 const edgeInputs = grammar({ agents: ALL_AGENTS, edge: true });
 const cursorOnly = grammar({ agents: ["cursor"], edge: false });
@@ -1816,19 +1947,19 @@ const RUNS = { runs: 15, fixedSeeds: [20261202], bases: 1 } as const;
 const TIMEOUT = 30_000;
 const AUTHORITY = {
   upsert:
-    'Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: a server name that is an Object.prototype property is refused with success: false and an error naming the server, and nothing is written. web/content/docs/03-sdk/01-reference.mdx:22 "Reinstalling an existing name replaces the entire entry rather than merging fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:62 (2.0.0) "unrelated servers and all other config sections are still preserved"; tests/e2e/install.test.ts:1065. Approved for this oracle by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+    'Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: a server name that is an Object.prototype property is refused with success: false and an error naming the server, and nothing is written. web/content/docs/03-sdk/01-reference.mdx:22 "Reinstalling an existing name replaces the entire entry rather than merging fields ... Unrelated servers and config sections are preserved"; CHANGELOG.md:88 (2.0.0) "unrelated servers and all other config sections are still preserved"; tests/e2e/install.test.ts:1065. Approved for this oracle by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
   remove:
-    'web/content/docs/03-sdk/01-reference.mdx:46 "Removes a server entry ... Succeeds (with removed: false) when the config or entry doesn\'t exist"; tests/formats-remove.test.ts:65 "removes server key, preserves other keys"; tests/lib.test.ts:200. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
-  list: 'web/content/docs/03-sdk/01-reference.mdx:60 "Gathers installed servers"; :70 an agent whose config cannot be read is returned with error set. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+    'web/content/docs/03-sdk/01-reference.mdx:46 "Removes a server entry ... Succeeds (with removed: false) when the config or entry doesn\'t exist"; tests/formats-remove.test.ts:65 "removes server key, preserves other keys"; tests/lib.test.ts:224. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+  list: 'web/content/docs/03-sdk/01-reference.mdx:60 "Gathers installed servers"; :70 an agent whose config cannot be read is returned with error set; README.md:121 "Detects project-level config files (.cursor/, .vscode/, .mcp.json, etc.)"; web/content/docs/01-quickstart.mdx:16 "The CLI detects the agents configured in your project (.cursor/, .vscode/, .mcp.json, ...)". Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction; detection by project directory approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-11.',
   comments:
-    'src/formats/json.ts:125 "Preserves comments and formatting when possible"; tests/formats-remove.test.ts:114 "JSON: preserves comments in JSONC files"; tests/e2e/install.test.ts:1502. Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+    'src/formats/json.ts:159 "Preserves comments and formatting when possible"; tests/formats-remove.test.ts:114 "JSON: preserves comments in JSONC files"; tests/e2e/install.test.ts:1553. Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: the JSON writer replaces the whole server map when the map repeats the installed name, because jsonc.modify edits the first copy and agents read the last (#147); CHANGELOG.md:8 (Unreleased) "remove deletes every copy of a server name that a JSON config repeats ... Comments inside that server map are not kept." Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction; the repeated-name limit approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-11.',
   noThrow:
-    'README.md:545 "upsertServer and removeServer return { success, path, error? } rather than throwing"; web/content/docs/03-sdk/01-reference.mdx:40 "Never throws". Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
+    'README.md:554 "upsertServer and removeServer return { success, path, error? } rather than throwing"; web/content/docs/03-sdk/01-reference.mdx:40 "Never throws". Approved by Andre Landgraf (GitHub andrelandgraf), 2026-12-02, "create an oracle" instruction.',
 } as const;
 const ORDINARY_LIMITS =
   "This property draws printable strings and keys other than type, url, and command; names and keys that shadow Object.prototype, control characters, and server-like top-level tables are in the edge-inputs property of the same law.";
 const TOML_LIMITS =
-  "TOML comments, number types (1.0 becomes 1), and value spelling are not checked; no document promises them for Codex or Grok Build. Starting files are well-formed TOML or JSONC; server urls and commands are never empty; dates and integers beyond 2^53 are not generated; JSON files hold no __proto__ key (jsonc-parser drops it). Project installs only.";
+  "TOML comments, number types (1.0 becomes 1), and value spelling are not checked; no document promises them for Codex or Grok Build. Starting files are well-formed TOML or JSONC; server urls and commands are never empty; dates and integers beyond 2^53 are not generated; JSON files hold no __proto__ key (jsonc-parser drops it); every server-map entry is a table, because listInstalledServers skips an entry that is not (null, a string, a number, a boolean, a list) while removeServer reports it removed: true and deletes it; the mcpServers key itself is never repeated, because the writers edit its first copy, or fail when that copy is an array, while listInstalledServers reads the last. Project installs only.";
 
 oracleProperty({
   id: "L1 upsert keeps the rest",
@@ -1959,7 +2090,7 @@ oracleProperty({
   owns: ["src/reader.ts#listInstalledServers"],
   law: {
     statement:
-      "For every history of upserts and removes on a Cursor, Codex, or Grok Build project config, after each call listInstalledServers({ agents: [agent], cwd }) and listInstalledServers({ cwd }) report the agent, with no error, listing exactly the starting servers plus the names upserted and not removed since, each with its starting entry or the entry of its latest upsert; auto-detection omits the agent while its config file does not exist; while the config file cannot be read, the agent is listed with no servers and its error set.",
+      "For every history of upserts and removes on a Cursor, Codex, or Grok Build project config, after each call listInstalledServers({ agents: [agent], cwd }) and listInstalledServers({ cwd }) report the agent, with no error, listing exactly the starting servers plus the names upserted and not removed since, each with its starting entry or the entry of its latest upsert; auto-detection reports the agent exactly while its project directory (.cursor/, .codex/, .grok/) exists, with no servers while that directory holds no config file; while the config file cannot be read, the agent is listed with no servers and its error set.",
     authority: AUTHORITY.list,
     limits: `The identity, configPath, scope, and detected fields are not checked. After a call replaces an unreadable file, nothing is checked. ${ORDINARY_LIMITS} ${TOML_LIMITS}`,
   },
@@ -1992,6 +2123,38 @@ oracleProperty({
         return replaceAt(trace, index, rest);
       },
     },
+    {
+      name: "the list reports the earlier copy of a repeated name",
+      law: LAW.list,
+      history: { constructed: "a repeated name, then a remove of it" },
+      corrupt: (trace) => {
+        const index = firstOf(trace, "list");
+        const value = trace[index]?.value as
+          | (ListObservation & { step: number })
+          | undefined;
+        if (!value?.configs) return undefined;
+        return replaceAt(trace, index, {
+          ...value,
+          configs: value.configs.map(([name, config]) =>
+            name === "neon"
+              ? ([name, table([["url", "earlier copy"]])] as const)
+              : ([name, config] as const),
+          ),
+        });
+      },
+    },
+    {
+      name: "auto-detection leaves out a project directory without a config file",
+      law: LAW.list,
+      history: {
+        constructed: "a cursor project directory without its config file",
+      },
+      corrupt: (trace) =>
+        replaceAt(trace, firstOf(trace, "list detected"), {
+          step: 0,
+          present: false,
+        }),
+    },
   ],
 });
 
@@ -2000,7 +2163,7 @@ oracleProperty({
   owns: ["src/reader.ts#listInstalledServers"],
   law: {
     statement:
-      "For every history on a project config, including names and keys that shadow Object.prototype, strings with control characters, and top-level tables that carry a type, url, or command string, after each call listInstalledServers reports the agent with no error and lists exactly the servers installed so far, each with its stored entry.",
+      "For every history on a project config, including names and keys that shadow Object.prototype, strings with control characters, and top-level tables that carry a type, url, or command string, after each call listInstalledServers reports the agent with no error and lists exactly the servers installed so far, each with its stored entry; auto-detection reports the agent exactly while its project directory exists.",
     authority: AUTHORITY.list,
     limits: `The identity, configPath, scope, and detected fields are not checked. ${TOML_LIMITS}`,
   },
@@ -2101,7 +2264,7 @@ oracleProperty({
       "For every .cursor/mcp.json that jsonc-parser reads without error, after each upsertServer or removeServer every comment inside another server's entry is still in the file.",
     authority: AUTHORITY.comments,
     limits:
-      "Comments between two server entries and on an entry's own line are not generated. A comment inside the replaced or removed entry may go or stay. The whitespace of other entries is not compared.",
+      "Comments between two server entries and on an entry's own line are not generated. A comment inside the replaced or removed entry may go or stay. The whitespace of other entries is not compared. When the server map repeats the call's server name, upsertServer and removeServer rewrite the whole server map, so comments inside other servers' entries are not checked from that call on; the comments outside the map and the text around it are checked by the previous property, and the other servers' data by L1 and L2.",
   },
   histories: {
     arbitrary: cursorOnly,
@@ -2121,6 +2284,22 @@ oracleProperty({
       name: "the sibling's comment is gone",
       law: LAW.comments,
       history: { constructed: "a compact commented sibling, then a remove" },
+      corrupt: (trace) => {
+        const index = trace.findIndex((o) => o.checkpoint === "text");
+        const value = trace[index]?.value as
+          | { step: number; text: TextObservation }
+          | undefined;
+        if (!value || !("markers" in value.text)) return undefined;
+        return replaceAt(trace, index, {
+          step: value.step,
+          text: { ...value.text, markers: [] },
+        });
+      },
+    },
+    {
+      name: "a call on another name drops the sibling's comment in a map that repeats a name",
+      law: LAW.comments,
+      history: { constructed: "a repeated name, then an upsert of it" },
       corrupt: (trace) => {
         const index = trace.findIndex((o) => o.checkpoint === "text");
         const value = trace[index]?.value as
