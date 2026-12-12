@@ -24,13 +24,16 @@ its agent reads.
 Laws:
 - Y1, upsert keeps unrelated YAML data and comments. For every valid block-style
   YAML config file (missing, empty, map absent, empty map `{}`, or existing
-  servers) and every safe server name, `writeYamlConfig` writes valid YAML that
-  the agent's YAML version reads as the previous document with only the target
-  entry replaced, keeping all comments outside the server map and inside
-  untouched sibling entries.
+  servers) and every safe server name, `writeYamlConfig` writes YAML that the
+  agent's YAML version reads as the previous document with only the target
+  entry replaced and its new strings read back as written, keeps all comments
+  outside the server map and inside untouched sibling entries, and
+  `readYamlConfig` returns that same document.
 - Y2, remove keeps unrelated YAML data and comments. For every valid block-style
-  YAML config file, `removeYamlConfigKey` removes only the target entry when
-  present, leaves unrelated keys and comments intact, and leaves a missing file
+  YAML config file, `removeYamlConfigKey` leaves a file that the agent's YAML
+  version reads as the previous document without the target entry, keeps all
+  comments outside the server map and inside the remaining entries,
+  `readYamlConfig` returns that same document, and a missing file stays
   missing.
 - Y3, invalid or uneditable YAML is refused without modifying bytes. On
   malformed YAML, a non-object top level, or a server map that add-mcp does not
@@ -51,15 +54,16 @@ the server map, and the steps write strings such as `on`, `0o17`, and `1:20`.
 Limits. Document-end markers (`...`), next-line empty mappings
 (`mcp_servers:\n  {}`), unquoted YAML 1.1 boolean-like keys (`on`, `yes`, `no`,
 `off`, `true`, `false`), and indented comments inside empty maps are excluded
-from Y1/Y2 inputs. Unquoted `019`, exponent floats without a dot (`1e3`), and
-`y`/`n` are not generated as stored scalars: `readYamlConfig`'s YAML 1.1 schema
-reads them as 19, 1000, and `true`, where PyYAML reads strings. They are
-generated as written strings. The string `=` is not generated: `render` writes
-it unquoted in YAML 1.1, where PyYAML resolves `=` to the `value` type and its
-safe loader refuses the file. `<<` merge keys outside the server map are
-generated only in YAML 1.1 files: `readYamlConfig` also merges them in Goose
-files, and YAML 1.2's core schema has no merge type. Timestamps are generated
-only as `2026-10-23` and `2026-10-23T10:00:00Z`.
+from Y1/Y2 inputs. Unquoted `019`, exponent floats without a dot (`1e3`),
+`-.5`, and `y`/`n` are not generated as stored scalars in YAML 1.1 files:
+`readYamlConfig` reads them as 19, 1000, -0.5, and `true`/`false`, where PyYAML
+reads strings. They are generated as written strings. `=` is not generated as a
+written string: YAML 1.1 writes emit it unquoted, and PyYAML resolves an
+unquoted `=` to the `value` type, which its safe loader refuses. `<<` merge
+keys outside the server map are generated only in YAML 1.1 files:
+`readYamlConfig` also merges them in Goose files, and YAML 1.2's core schema
+has no merge type. Stored timestamps are generated only as `2026-10-23` and
+`2026-10-23T10:00:00Z`.
 */
 
 import "./home-sandbox.mjs";
@@ -100,7 +104,7 @@ interface Plain {
 
 type StoredValue = string | number | boolean | Plain;
 
-/** What a reader yields for one scalar; a timestamp is its UTC instant. */
+/** What a reader yields for one scalar; a timestamp is its UTC instant, to the millisecond. */
 type Typed = string | number | boolean | null | { readonly timestamp: string };
 
 interface StoredServer {
@@ -222,6 +226,13 @@ const WRITTEN_STRINGS = [
   "1e3",
   "y",
   "n",
+  "-.5",
+  ".inf",
+  "-.inf",
+  ".nan",
+  "2026-10-23 10:00:00",
+  "2026-10-23T10:00:00+02:00",
+  "2026-1-2 3:04:05",
   "",
   "plain text",
 ] as const;
@@ -254,20 +265,43 @@ const base60 = (s: string) => {
   return s.startsWith("-") ? -value : value;
 };
 
-const timestamp = (s: string) => ({ timestamp: new Date(s).toISOString() });
+const infinity = (s: string) => (s.startsWith("-") ? -Infinity : Infinity);
+
+const TIMESTAMP_FIELDS =
+  /^(\d{4})-(\d\d?)-(\d\d?)(?:(?:[Tt]|[ \t]+)(\d\d?):(\d\d):(\d\d)(?:\.(\d*))?(?:[ \t]*(?:Z|([-+])(\d\d?)(?::(\d\d))?))?)?$/;
 
 /**
- * YAML 1.1 type repository (yaml.org/type): null, bool, int (binary, octal,
- * decimal, hex, base 60), float, and timestamp. Base 60 needs a first digit
- * 1-9, as the 1.1 int type and PyYAML read it (Decision by Andre Landgraf
- * (GitHub andrelandgraf), 2026-10-23: Hermes files follow PyYAML's
- * sexagesimal rule (#137)). Floats follow PyYAML's form, which needs digits
- * around the dot.
+ * Built with `Date.UTC` from the matched fields: a timestamp without a zone
+ * is UTC (the 1.1 timestamp type), and `new Date` reads the space-separated
+ * form as local time.
+ */
+const timestamp = (s: string) => {
+  const [, y, mo, d, h, mi, sec, fraction, sign, zh, zm] =
+    TIMESTAMP_FIELDS.exec(s)!;
+  const ms = Number((fraction ?? "").slice(0, 3).padEnd(3, "0"));
+  const offset =
+    sign === undefined
+      ? 0
+      : (sign === "-" ? -1 : 1) * (Number(zh) * 60 + Number(zm ?? 0));
+  const utc =
+    Date.UTC(+y!, +mo! - 1, +d!, +(h ?? 0), +(mi ?? 0), +(sec ?? 0), ms) -
+    offset * 60_000;
+  return { timestamp: new Date(utc).toISOString() };
+};
+
+/**
+ * PyYAML's implicit resolvers, the reader Hermes uses. They follow the YAML
+ * 1.1 type repository (yaml.org/type) with two differences: `y`, `Y`, `n`,
+ * and `N` stay strings, and a float needs a digit before its dot unless it is
+ * unsigned (`.5` is a float, `-.5` a string). Base 60 needs a first digit 1-9
+ * (Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: Hermes files
+ * follow PyYAML's sexagesimal rule (#137)). PyYAML resolves `=` to the 1.1
+ * `value` type, which its safe loader refuses.
  */
 const YAML_11: ReadonlyArray<Rule> = [
   [/^(?:~|null|Null|NULL|)$/, () => null],
-  [/^(?:y|Y|yes|Yes|YES|true|True|TRUE|on|On|ON)$/, () => true],
-  [/^(?:n|N|no|No|NO|false|False|FALSE|off|Off|OFF)$/, () => false],
+  [/^(?:yes|Yes|YES|true|True|TRUE|on|On|ON)$/, () => true],
+  [/^(?:no|No|NO|false|False|FALSE|off|Off|OFF)$/, () => false],
   [/^[-+]?0b[01_]+$/, (s) => signed(s, s.replace(/^[-+]?0b/, ""), 2)],
   [/^[-+]?0[0-7_]+$/, (s) => signed(s, s.replace(/^[-+]?0/, ""), 8)],
   [/^[-+]?(?:0|[1-9][0-9_]*)$/, (s) => signed(s, s.replace(/^[-+]/, ""), 10)],
@@ -275,11 +309,24 @@ const YAML_11: ReadonlyArray<Rule> = [
   [/^[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+$/, base60],
   [/^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*$/, base60],
   [
-    /^[-+]?(?:[0-9][0-9_]*\.[0-9_]*|\.[0-9_]+)(?:[eE][-+][0-9]+)?$/,
+    /^(?:[-+]?[0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)(?:[eE][-+][0-9]+)?$/,
     (s) => Number(s.replace(/_/g, "")),
   ],
+  [/^[-+]?\.(?:inf|Inf|INF)$/, infinity],
+  [/^\.(?:nan|NaN|NAN)$/, () => NaN],
   [/^\d{4}-\d\d-\d\d$/, timestamp],
-  [/^\d{4}-\d\d?-\d\d?[Tt]\d\d?:\d\d:\d\d(?:\.\d*)?Z$/, timestamp],
+  [
+    /^\d{4}-\d\d?-\d\d?(?:[Tt]|[ \t]+)\d\d?:\d\d:\d\d(?:\.\d*)?(?:[ \t]*(?:Z|[-+]\d\d?(?::\d\d)?))?$/,
+    timestamp,
+  ],
+  [
+    /^=$/,
+    () => {
+      throw new Error(
+        "PyYAML's safe loader refuses an unquoted = (the YAML 1.1 value type)",
+      );
+    },
+  ],
 ];
 
 /** YAML 1.2.2 §10.3.2, the core schema's tag resolution. */
@@ -291,6 +338,8 @@ const YAML_12: ReadonlyArray<Rule> = [
   [/^0o[0-7]+$/, (s) => parseInt(s.slice(2), 8)],
   [/^0x[0-9a-fA-F]+$/, (s) => parseInt(s.slice(2), 16)],
   [/^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?$/, Number],
+  [/^[-+]?\.(?:inf|Inf|INF)$/, infinity],
+  [/^\.(?:nan|NaN|NAN)$/, () => NaN],
 ];
 
 /** The value an agent reads for an unquoted scalar; anything no rule matches is a string. */
@@ -599,6 +648,7 @@ function readAsAgent(text: string, version: YamlVersion): unknown {
     Scalar(key, node) {
       if (
         key !== "key" &&
+        !node.tag &&
         node.type === "PLAIN" &&
         typeof node.value === "string"
       )
@@ -611,7 +661,6 @@ function readAsAgent(text: string, version: YamlVersion): unknown {
 /** yaml returns a 1.1 timestamp as a Date, which is not observation data. */
 function asData(value: unknown): unknown {
   if (value instanceof Date) return { timestamp: value.toISOString() };
-  if (Array.isArray(value)) return value.map(asData);
   if (value && typeof value === "object")
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) => [k, asData(v)]),
@@ -624,67 +673,71 @@ const asRecord = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 
-async function driver(
-  plan: Plan,
-  observe: (checkpoint: string, value: unknown) => void,
-) {
-  const dir = mkdtempSync(join(tmpdir(), "add-mcp-yaml-oracle-"));
-  try {
-    const path = join(dir, "config.yaml");
-    if (plan.startText !== null) {
-      writeFileSync(path, plan.startText);
-    }
-    for (const [i, step] of plan.steps.entries()) {
-      let threw: string | undefined;
-      try {
-        if (step.kind === "upsert") {
-          const entry =
-            step.flag === null
-              ? { url: step.url }
-              : { url: step.url, env: { FLAG: step.flag } };
-          writeYamlConfig(
-            path,
-            { [plan.configKey]: { [step.name]: entry } },
-            plan.configKey,
-            plan.version,
-          );
-        } else {
-          removeYamlConfigKey(path, plan.configKey, step.name, plan.version);
-        }
-      } catch (err) {
-        threw = err instanceof Error ? err.message : String(err);
+/** `edit` rewrites the file after each production call, for calibrations only. */
+const driverWith =
+  (edit?: (text: string) => string) =>
+  async (plan: Plan, observe: (checkpoint: string, value: unknown) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "add-mcp-yaml-oracle-"));
+    try {
+      const path = join(dir, "config.yaml");
+      if (plan.startText !== null) {
+        writeFileSync(path, plan.startText);
       }
-
-      const exists = existsSync(path);
-      let parsed: Record<string, unknown> | undefined;
-      let readBack: Record<string, unknown> | undefined;
-      let parseError: string | undefined;
-      let markers: ReadonlyArray<number> = [];
-      if (exists) {
-        const raw = readFileSync(path, "utf-8");
-        markers = extractMarkers(raw);
+      for (const [i, step] of plan.steps.entries()) {
+        let threw: string | undefined;
         try {
-          parsed = asRecord(readAsAgent(raw, plan.version));
-          readBack = asRecord(asData(readYamlConfig(path, plan.version)));
+          if (step.kind === "upsert") {
+            const entry =
+              step.flag === null
+                ? { url: step.url }
+                : { url: step.url, env: { FLAG: step.flag } };
+            writeYamlConfig(
+              path,
+              { [plan.configKey]: { [step.name]: entry } },
+              plan.configKey,
+              plan.version,
+            );
+          } else {
+            removeYamlConfigKey(path, plan.configKey, step.name, plan.version);
+          }
         } catch (err) {
-          parseError = err instanceof Error ? err.message : String(err);
+          threw = err instanceof Error ? err.message : String(err);
         }
-      }
+        if (edit && existsSync(path))
+          writeFileSync(path, edit(readFileSync(path, "utf-8")));
 
-      observe("step", {
-        step: i,
-        ...(threw ? { threw } : {}),
-        exists,
-        ...(parsed ? { parsed } : {}),
-        ...(readBack ? { readBack } : {}),
-        ...(parseError ? { parseError } : {}),
-        markers,
-      } satisfies StepObs);
+        const exists = existsSync(path);
+        let parsed: Record<string, unknown> | undefined;
+        let readBack: Record<string, unknown> | undefined;
+        let parseError: string | undefined;
+        let markers: ReadonlyArray<number> = [];
+        if (exists) {
+          const raw = readFileSync(path, "utf-8");
+          markers = extractMarkers(raw);
+          try {
+            parsed = asRecord(readAsAgent(raw, plan.version));
+            readBack = asRecord(asData(readYamlConfig(path, plan.version)));
+          } catch (err) {
+            parseError = err instanceof Error ? err.message : String(err);
+          }
+        }
+
+        observe("step", {
+          step: i,
+          ...(threw ? { threw } : {}),
+          exists,
+          ...(parsed ? { parsed } : {}),
+          ...(readBack ? { readBack } : {}),
+          ...(parseError ? { parseError } : {}),
+          markers,
+        } satisfies StepObs);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+  };
+
+const driver = driverWith();
 
 function checkSteps(
   kindFilter: "upsert" | "remove",
@@ -1082,9 +1135,9 @@ const replaceStep = (
 const RUNS = { runs: 20, fixedSeeds: [20261210], bases: 1 } as const;
 const TIMEOUT = 30_000;
 const LIMITS =
-  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs. Unquoted 019, exponent floats without a dot (1e3), and y/n are not generated as stored scalars: readYamlConfig's YAML 1.1 schema reads them as 19, 1000, and true, where PyYAML reads strings; they are generated as written strings. The string = is not generated: render writes it unquoted in YAML 1.1, where PyYAML resolves it to the value type and its safe loader refuses the file. << merge keys outside the server map are generated only in YAML 1.1 files: readYamlConfig also merges them in Goose files, and YAML 1.2's core schema has no merge type. Timestamps are generated only as 2026-10-23 and 2026-10-23T10:00:00Z.";
+  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs. Unquoted 019, exponent floats without a dot (1e3), -.5, and y/n are not generated as stored scalars in YAML 1.1 files: readYamlConfig reads them as 19, 1000, -0.5, and true/false, where PyYAML reads strings; they are generated as written strings. = is not generated as a written string: YAML 1.1 writes emit it unquoted, and PyYAML resolves an unquoted = to the value type, which its safe loader refuses. << merge keys outside the server map are generated only in YAML 1.1 files: readYamlConfig also merges them in Goose files, and YAML 1.2's core schema has no merge type. Stored timestamps are generated only as 2026-10-23 and 2026-10-23T10:00:00Z.";
 const VERSION_AUTHORITY =
-  "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: new entries are serialized in the agent's YAML version, 1.1 for Hermes (PyYAML, whose base-60 int needs a first digit 1-9) and 1.2 for Goose, and every other byte stays as written (#137). How each version types an unquoted scalar: the YAML 1.1 type repository (yaml.org/type) and YAML 1.2.2 §10.3.2 (core schema).";
+  "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: new entries are serialized in the agent's YAML version, 1.1 for Hermes (PyYAML, whose base-60 int needs a first digit 1-9) and 1.2 for Goose, and every other byte stays as written (#137). How each version types an unquoted scalar: PyYAML's implicit resolvers (the YAML 1.1 type repository, yaml.org/type, without y/n booleans) for Hermes, and YAML 1.2.2 §10.3.2 (core schema) for Goose.";
 
 const Y1 = "Y1 YAML upsert keeps unrelated data and comments";
 const Y2 = "Y2 YAML remove keeps unrelated data and comments";
@@ -1097,7 +1150,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every valid block-style YAML 1.1 or 1.2 config file, writeYamlConfig updates only the target server entry, keeps all unrelated top-level keys as the agent's YAML version reads them, writes new strings so that version reads them back as written, keeps comments outside the server map and inside untouched sibling servers, and agrees with readYamlConfig.",
+      "For every valid block-style YAML 1.1 or 1.2 config file, writeYamlConfig writes YAML that the agent's YAML version reads as the previous document with only the target server entry replaced and its new strings read back as written, keeps comments outside the server map and inside untouched sibling servers, and readYamlConfig returns that same document.",
     authority: `src/formats/yaml.ts header comment and tests/formats-remove.test.ts YAML preservation tests for Hermes Agent and Goose. ${VERSION_AUTHORITY}`,
     limits: LIMITS,
   },
@@ -1175,6 +1228,16 @@ oracleProperty({
         }),
     },
     {
+      name: "Hermes file holds an unquoted =",
+      law: Y1,
+      difference: "value type",
+      history: {
+        constructed:
+          "YAML 1.1 writes retyped strings beside plain scalars and a merge key",
+      },
+      driver: driverWith((text) => text.replace('FLAG: "on"', "FLAG: =")),
+    },
+    {
       name: "merged map loses the anchored keys",
       law: Y1,
       history: {
@@ -1198,7 +1261,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every valid block-style YAML 1.1 or 1.2 config file, removeYamlConfigKey removes only the target entry when present, leaves unrelated keys (as the agent's YAML version reads them) and comments intact, and leaves a missing file missing.",
+      "For every valid block-style YAML 1.1 or 1.2 config file, removeYamlConfigKey leaves a file that the agent's YAML version reads as the previous document without the target entry, keeps comments outside the server map and inside the remaining entries, readYamlConfig returns that same document, and a missing file stays missing.",
     authority: `src/formats/yaml.ts and tests/formats-remove.test.ts YAML removal tests. ${VERSION_AUTHORITY}`,
     limits: LIMITS,
   },
