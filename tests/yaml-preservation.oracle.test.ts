@@ -1445,6 +1445,30 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
     }),
   },
   {
+    name: "YAML 1.1 writes DEL and a C1 control",
+    enters: [STATES.v11, STATES.fileAbsent, STATES.upsertNew, STATES.rawWrite],
+    build: (base): History => ({
+      ...base,
+      version: "1.1",
+      configKey: "mcp_servers",
+      filePresent: false,
+      steps: [
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: "a\u007fb",
+        },
+        {
+          kind: "upsert",
+          name: "github",
+          url: "https://api.github.com/mcp",
+          flag: "a\u009fb",
+        },
+      ],
+    }),
+  },
+  {
     name: "YAML 1.2 writes a << header name and a U+FFFE value",
     enters: [
       STATES.v12,
