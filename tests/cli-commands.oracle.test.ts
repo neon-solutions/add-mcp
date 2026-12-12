@@ -9,17 +9,17 @@ Laws:
   servers, preserves colons in `--header` values and `=` in `--env` values, and
   exits 0 on valid operations and non-zero on invalid agent names without
   unhandled crashes.
-- C2, CLI `sync -y` between two project sides groups servers by URL or
-  package, skips a group whose headers, env, or args differ (Zed's `{}` counts
-  as a missing field), renames each other group to its shortest name and adds
-  it where it is missing, and refuses with exit 1 any rename or addition onto
-  a name that holds a different server, except an addition onto the name a
-  rename vacates. A second run follows the same rule from the first run's
-  result: after a run that skipped nothing it changes nothing, and after a
-  refused rename whose blocker has since moved it writes that rename. The
-  model is a pure step over both sides' server maps; the driver compares each
-  run's exit code, listed servers, printed collisions and conflicts, and
-  changed files.
+- C2, CLI `sync -y` between two project sides, each holding every server
+  under one name, groups servers by URL or package, skips a group whose
+  headers, env, or args differ (Zed's `{}` counts as a missing field), renames
+  each other group to its shortest name and adds it where it is missing, and
+  refuses with exit 1 any rename or addition onto a name that holds a
+  different server, except an addition onto the name a rename vacates. A
+  second run follows the same rule from the first run's result: after a run
+  that skipped nothing it changes nothing, and after a refusal it refuses
+  again and writes nothing. The model is a pure step over both sides' server
+  maps; the driver compares each run's exit code, listed servers, printed
+  collisions and conflicts, and changed files.
 - C3, CLI `add <url> -g -y` and `sync -g -y` skip stdio-only Claude Desktop
   without writing `claude_desktop_config.json`, while installing/syncing
   supported servers to Cursor.
@@ -30,11 +30,12 @@ Laws:
   quotes fail before writing.
 
 Limits. C2 draws server names whose lengths differ, so a group never needs
-the tie-break between equally short names that README leaves unstated, and
+the tie-break between equally short names that README leaves unstated. It
 gives each side one name per server, because when an agent holds a server
-twice `planNameClaims` also refuses a rename whose target only a refused
-write claims. Two sides cannot plan two different servers under one name, so
-that refusal is left to tests/e2e/cli.test.ts.
+under two names `planNameClaims` also refuses a rename whose target only a
+refused write claims, which CHANGELOG 2.8.0 does not describe. It draws no
+rename onto a name another rename on the same side vacates; production
+refuses that rename and writes it on the next run.
 */
 
 import "./home-sandbox.mjs";
@@ -460,9 +461,9 @@ interface SyncRun {
  * headers, env, or args differ is skipped. CHANGELOG 2.8.0: a rename or
  * addition onto a name that holds a different server is listed under "Skipped
  * (name collisions)" and not written, the rest of the plan runs, and a server
- * added under a renamed server's old name is kept. A name "holds" what it held
- * when the run started, so a rename never takes a name another rename vacates;
- * only an addition does.
+ * added under a renamed server's old name is kept. A rename's target is read
+ * as of the start of the run, which holds only while no rename targets a name
+ * another rename leaves (`renamesOntoRenamedName`).
  */
 function planSyncRun(sides: SyncSides): SyncRun {
   const groups = new Map<
@@ -549,6 +550,19 @@ function simulateSync(h: SyncHistory): readonly [SyncRun, SyncRun] {
   return [first, planSyncRun(first.after)];
 }
 
+function renamesOntoRenamedName(h: SyncHistory): boolean {
+  return simulateSync(h).some((run) => {
+    const renames = [...run.done, ...run.refused].filter(
+      (write) => write.from !== null,
+    );
+    return renames.some((write) =>
+      renames.some(
+        (other) => other.side === write.side && other.from === write.to,
+      ),
+    );
+  });
+}
+
 function listedSyncServers(servers: SyncSideState) {
   return [...servers]
     .map(([name, server]) => ({ name, ...server }))
@@ -615,11 +629,13 @@ function syncServerConfig(server: SyncServer) {
 }
 
 function nonEmptyRecord(value: unknown): unknown {
+  if (value === undefined) return null;
   return typeof value === "object" &&
     value !== null &&
-    Object.keys(value).length > 0
-    ? value
-    : null;
+    !Array.isArray(value) &&
+    Object.keys(value).length === 0
+    ? null
+    : value;
 }
 
 async function listSyncAgents(cwd: string) {
@@ -678,7 +694,7 @@ const C2_STATES = {
   reusedOldName: "an addition is written under the name a rename vacated",
   emptyRecordSide: "Zed receives a server and stores its empty env or headers",
   conflictSkipped: "a group whose headers, env, or args differ is skipped",
-  secondRunWrites: "the second run writes what the first run refused",
+  refusalRepeated: "after a run that wrote, the second run repeats a refusal",
   emptySide: "a side starts with no servers",
 } as const;
 
@@ -713,7 +729,9 @@ function syncReached(h: SyncHistory): string[] {
       ? [C2_STATES.emptyRecordSide]
       : []),
     ...(first.conflicts.length > 0 ? [C2_STATES.conflictSkipped] : []),
-    ...(second.done.length > 0 ? [C2_STATES.secondRunWrites] : []),
+    ...(first.done.length > 0 && second.refused.length > 0
+      ? [C2_STATES.refusalRepeated]
+      : []),
     ...(h.serversA.length === 0 || h.serversB.length === 0
       ? [C2_STATES.emptySide]
       : []),
@@ -744,14 +762,21 @@ function corruptSyncRun(
 
 oracleProperty({
   id: "C2 CLI sync converges two sides, refuses name collisions, and reruns to the same rule",
-  owns: ["src/index.ts#runSyncCommand", "src/index.ts#buildSyncGroups"],
+  owns: [
+    "src/index.ts#runSyncCommand",
+    "src/index.ts#buildSyncGroups",
+    "src/index.ts#planNameClaims",
+    "src/index.ts#pickCanonicalName",
+    "src/index.ts#extractConflictFields",
+    "src/index.ts#emptyRecordToNull",
+  ],
   law: {
     statement:
-      "For every two project sides holding 0–3 servers each, `add-mcp sync -y` groups servers by URL or package name, skips a group whose headers, env, or args differ (an empty object and a missing field count as the same), renames every other group to its shortest name and adds it to the side that lacks it, and lists under `Skipped (name collisions)` without writing any rename or addition onto a name that holds a different server, except an addition onto the name a rename in the same run vacates. It exits 1 exactly when it skipped a collision, keeps unrelated config keys, changes only the files it writes to, and a second run follows the same rule from the first run's result, so a run that skipped nothing is followed by one that changes nothing and reports already in sync.",
+      "For every two project sides holding 0–3 servers each, every server under one name per side, `add-mcp sync -y` groups servers by URL or package name, skips a group whose headers, env, or args differ (an empty object and a missing field count as the same), renames every other group to its shortest name and adds it to the side that lacks it, and lists under `Skipped (name collisions)` without writing any rename or addition onto a name that holds a different server, except an addition onto the name a rename in the same run vacates. It exits 1 exactly when it skipped a collision, keeps unrelated config keys, and changes a side's file exactly when it writes to that side. A second run follows the same rule from the first run's result, so a run that skipped nothing is followed by one that changes nothing and reports already in sync, and a run that skipped a collision is followed by one that skips it again and writes nothing.",
     authority:
-      "README.md Sync Command (grouping by URL or package name, shortest name, conflicting headers, env, or args skipped with a warning) and its GitHub Copilot CLI row (`.mcp.json` shared with Claude Code); CHANGELOG.md 2.8.0 entries for #164 (name collisions) and #167 (empty env and headers); tests/e2e/cli.test.ts sync tests.",
+      "README.md Sync Command (grouping by URL or package name, shortest name, conflicting headers, env, or args skipped with a warning) and the GitHub Copilot CLI paragraph under the Supported Agents table (`.mcp.json` is shared with Claude Code); CHANGELOG.md 2.8.0 entries for #164 (name collisions) and #167 (empty env and headers); tests/e2e/cli.test.ts sync tests.",
     limits:
-      "Project scope, two sides: Cursor or Claude Code (whose `.mcp.json` Copilot CLI also reads) against VS Code, Grok Build, or Zed, each holding 0–3 servers from two URLs and two packages (one also run without `-y`), named from `pg`, `api`, `neon`, and `search`. Those names differ in length, so no group needs a tie-break: README names only the shortest rule, and `pickCanonicalName` breaks ties by frequency, then alphabetically. A side holds each server under one name: when one agent holds a server under two names and another server is planned under the shorter one, `planNameClaims` refuses that rename as well, because it counts every planned write, refused ones included. Two sides never plan two different servers under one name, so that refusal (tests/e2e/cli.test.ts, three agents) is not generated. OpenCode and Kilo Code renames (`relocateOpenCodeServer`), the Copilot `.github/mcp.json` layout guard, transport skips (C3), and global scope are not exercised.",
+      'Project scope, two sides: Cursor or Claude Code (whose `.mcp.json` Copilot CLI also reads) against VS Code, Grok Build, or Zed, each holding 0–3 servers from two URLs and two packages (one also run without `-y`), named from `pg`, `api`, `neon`, and `search`. Those names differ in length, so no group needs a tie-break: README names only the shortest rule, and `pickCanonicalName` breaks ties by frequency, then alphabetically. A side holds each server under one name. When one agent holds a server under two names, `planNameClaims` also refuses a rename onto a name that held no different server, because it counts every planned write, refused ones included: with Cursor `api` and `search` both on https://alpha and VS Code `api` on https://beta, `sync -y` refuses Cursor\'s `search → api` with `another server is also planned as "api"` and exits 1 on every run. CHANGELOG 2.8.0 does not describe that refusal and no decision covers it. A rename onto a name another rename on the same side vacates is not generated; production refuses it (Cursor `search` and `neon` on alpha and beta, VS Code `neon` and `pg` on alpha and beta: run 1 writes `neon → pg` and refuses `search → neon`, run 2 writes `search → neon`). OpenCode and Kilo Code renames (`relocateOpenCodeServer`), the Copilot `.github/mcp.json` layout guard, transport skips (C3), and global scope are not exercised.',
   },
   histories: {
     arbitrary: (() => {
@@ -776,12 +801,18 @@ oracleProperty({
           a.name === b.name ||
           SYNC_SOURCES[a.source].identity === SYNC_SOURCES[b.source].identity,
       });
-      return fc.record<SyncHistory>({
-        agentA: fc.constantFrom<SyncSideAAgent>("cursor", "claude-code"),
-        agentB: fc.constantFrom<SyncSideBAgent>("vscode", "grok-build", "zed"),
-        serversA: side,
-        serversB: side,
-      });
+      return fc
+        .record<SyncHistory>({
+          agentA: fc.constantFrom<SyncSideAAgent>("cursor", "claude-code"),
+          agentB: fc.constantFrom<SyncSideBAgent>(
+            "vscode",
+            "grok-build",
+            "zed",
+          ),
+          serversA: side,
+          serversB: side,
+        })
+        .filter((h) => !renamesOntoRenamedName(h));
     })(),
     runs: 4,
     fixedSeeds: [20261210],
@@ -810,12 +841,17 @@ oracleProperty({
         }),
       },
       {
-        // Cursor's `neon` → `pg` would overwrite Cursor's `pg` (beta),
-        // and VS Code's `+ pg` (beta) would overwrite VS Code's `pg` (alpha).
+        // Claude Code's `neon` → `pg` would overwrite its `pg` (beta), and
+        // VS Code's `+ pg` (beta) would overwrite VS Code's `pg` (alpha).
+        // Copilot CLI reads the same `.mcp.json`, so it reports the refusal too.
         name: "rename and addition onto a name holding a different server are refused",
-        enters: [C2_STATES.renameRefused, C2_STATES.additionRefused],
+        enters: [
+          C2_STATES.renameRefused,
+          C2_STATES.additionRefused,
+          C2_STATES.sharedFile,
+        ],
         build: (): SyncHistory => ({
-          agentA: "cursor",
+          agentA: "claude-code",
           agentB: "vscode",
           serversA: [
             { name: "neon", source: "alpha", extra: "absent" },
@@ -871,20 +907,20 @@ oracleProperty({
         }),
       },
       {
-        // Cursor's `search` → `neon` is refused while `neon` holds beta; the
-        // first run renames beta to `pg`, so the second run renames alpha.
-        name: "second run writes the rename the first run refused",
-        enters: [C2_STATES.secondRunWrites],
+        // Run 1 adds local-b to Cursor and refuses Cursor's `neon` → `pg` and
+        // VS Code's `+ pg` (beta); run 2 refuses both again and writes nothing.
+        name: "second run repeats the refusal and writes nothing",
+        enters: [C2_STATES.refusalRepeated],
         build: (): SyncHistory => ({
           agentA: "cursor",
           agentB: "vscode",
           serversA: [
-            { name: "search", source: "alpha", extra: "absent" },
-            { name: "neon", source: "beta", extra: "absent" },
-          ],
-          serversB: [
             { name: "neon", source: "alpha", extra: "absent" },
             { name: "pg", source: "beta", extra: "absent" },
+          ],
+          serversB: [
+            { name: "pg", source: "alpha", extra: "absent" },
+            { name: "search", source: "local-b", extra: "absent" },
           ],
         }),
       },
@@ -1053,14 +1089,14 @@ oracleProperty({
       }),
     },
     {
-      name: "second run repeats the first run's refusal instead of renaming",
+      name: "second run rewrites cursor's file while repeating the refusal",
       law: C2_LAW,
       history: {
-        constructed: "second run writes the rename the first run refused",
+        constructed: "second run repeats the refusal and writes nothing",
       },
       corrupt: corruptSyncRun(1, (observed) => ({
         ...observed,
-        changedFiles: [],
+        changedFiles: [".cursor/mcp.json"],
       })),
     },
   ],
