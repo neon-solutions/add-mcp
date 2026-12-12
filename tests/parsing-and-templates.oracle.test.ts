@@ -16,12 +16,17 @@ Laws:
   split repeated positionals on commas, expand templates or emit
   `<your-variable-value-here>` for required/positional gaps, omit unset optional
   named args non-interactively, and return `cancelled: true` on symbol cancel.
-- P4, `find` helpers (`toEntry`, `resolveServerName`, `resolveTemplateUrl`)
-  satisfy registry invariants on generated entries and on real `registry.json`.
+- P4, `toEntry` keeps a registry entry, with its npm package, exactly when it
+  has a remote or an npm package; `resolveServerName` names it by its
+  lowercased title, or else by its id's tokens without a leading `com` and
+  without `mcp` (`com.intercom/mcp` → `intercom`); `resolveTemplateUrl` fills
+  only non-empty own keys. Checked on generated entries and on every entry of
+  the bundled `registry.json`, with and without its title.
 - P5, `schema.ts` helpers (`isPrototypeMemberName`, `isBearerTokenEnvName`) and
   `config.ts` (`saveSelectedAgents`, `getLastSelectedAgents`,
   `saveFindRegistries`, `getFindRegistries`) round-trip cleanly under an
-  isolated `XDG_CONFIG_HOME`.
+  isolated `XDG_CONFIG_HOME`, and a legacy registry URL is migrated, keeping a
+  custom label, and written back to `config.json`.
 - P6, `splitCommand`, `tokenize`, `inferName`, and `buildServerConfig` split
   path executables from trailing flags and quoted arguments while keeping
   spaces and dashes inside paths, group leading single/double-quoted arguments
@@ -64,7 +69,14 @@ import {
   definitionsFromPackage,
   type RegistryPackageArgumentDefinition,
 } from "../src/package-arguments.js";
-import { resolveServerName, resolveTemplateUrl, toEntry } from "../src/find.js";
+import {
+  resolveServerName,
+  resolveTemplateUrl,
+  toEntry,
+  type RegistryPackageDefinition,
+  type RegistryRemoteDefinition,
+  type RegistryServerListItem,
+} from "../src/find.js";
 import { isBearerTokenEnvName, isPrototypeMemberName } from "../src/schema.js";
 import {
   DEFAULT_FIND_REGISTRY_LABEL,
@@ -1098,32 +1110,116 @@ oracleProperty({
   ],
 });
 
+// ---------------------------------------------------------------------------
+// P4: find.ts registry entries, install names, and template URLs
+//
+// `find` lists a registry entry only when it can install it, from a remote or
+// from an npm package; an entry with neither, such as an oci-only server, is
+// dropped (tests/find.test.ts, "searchRegistry filters out non-installable
+// entries (no npm package and no remotes)"). The install name is the
+// lowercased title when the entry has one (tests/find.test.ts, "uses
+// lowercased title when present"). Without a title, the name comes from the
+// registry id: CHANGELOG 2.8.0 says "Only a leading `com.` is now removed", so
+// `com.intercom/mcp` installs as `intercom` and `io.github.commerce/tool` as
+// `io-github-commerce-tool`. tests/find.test.ts adds that `mcp` goes too
+// (`com.neon.mcp` → `neon`), that an id made only of those words keeps all of
+// them (`com.mcp` → `com-mcp`), and that an id with no letters or digits
+// installs as `server`.
+//
+// The model reads the id as its alphanumeric tokens: the join is `-`, the
+// leading `com` token is dropped when the id starts with `com.`, and every
+// token that is exactly `mcp` is dropped. It never removes text inside a
+// token, which is where it and a substring rule part ways: `smcp-gateway` is
+// one token, so the model makes no claim about it (see limits).
+//
+// Two kinds of history feed it. Generated entries vary the id, the title, and
+// the install targets (remote, npm, both with an oci package listed first,
+// oci-only, pypi-only, an empty remote list, nothing), and a remote URL
+// template. The registry pass runs every entry of the bundled registry.json
+// through toEntry and resolves each parsed entry twice: with its title, and
+// without it, so the untitled rule also sees the 1,500-odd real registry ids.
+// The driver observes the parsed entry as data, the resolved names, and the
+// substituted URL; the check compares each with the model, and accepts any
+// string (or, for a pypi-only entry, any result) where a limit leaves the
+// answer open.
+
+type FindTarget =
+  | "remote"
+  | "npm"
+  | "remote+npm"
+  | "oci"
+  | "pypi"
+  | "empty-remotes"
+  | "none";
+
 interface FindHistory {
   readonly domain: string;
   readonly slug: string;
+  readonly title: string | undefined;
+  readonly target: FindTarget;
   readonly varKey: string;
   readonly varVal: string;
   readonly provideValue: boolean;
+  readonly checkRegistry: boolean;
 }
+
+const P4_LAW = "P4 find helpers";
 
 const P4_STATES = {
   resolvedUrl: "own template URL key substituted",
   emptyOwnValue: "empty own template URL value stays as placeholder",
   unsetProtoKey: "unset Object.prototype key stays as placeholder",
-  comDomain: "leading com. stripped while inner com preserved",
-  fallbackTokens: "empty cleaned name falls back to full-name tokens",
-  fallbackServer: "punctuation-only name falls back to server",
-  registryChecked: "real registry.json entries parse cleanly",
+  titledSlug: "slug title names the server",
+  comDomain: "untitled: leading com. dropped while inner com kept",
+  fallbackTokens: "untitled: id of only com and mcp keeps every token",
+  fallbackServer: "untitled: id without letters or digits falls back to server",
+  npmOnly: "npm-only entry parsed with its npm package",
+  hybrid: "remote and npm entry parsed with the npm package",
+  noTarget: "entry without a remote or npm package returns null",
+  registryChecked: "every bundled registry.json entry checked",
 } as const;
 
-const REAL_REGISTRY_SAMPLE: ReadonlyArray<unknown> = (() => {
-  const raw = JSON.parse(
+const P4_MEASURED = {
+  nonSlugTitle: "title that is not a slug (limit)",
+  mcpInToken: "untitled id with mcp inside a token (limit)",
+  pypiOnly: "pypi-only entry (limit)",
+} as const;
+
+type RegistryServer = NonNullable<RegistryServerListItem["server"]> & {
+  readonly name: string;
+  readonly description: string;
+  readonly version: string;
+};
+
+function isRegistryServer(value: unknown): value is RegistryServer {
+  if (typeof value !== "object" || value === null) return false;
+  const { name, description, version } = value as Record<string, unknown>;
+  return (
+    typeof name === "string" &&
+    typeof description === "string" &&
+    typeof version === "string"
+  );
+}
+
+const BUNDLED_REGISTRY: ReadonlyArray<RegistryServer> = (() => {
+  const raw: unknown = JSON.parse(
     readFileSync(join(process.cwd(), "registry.json"), "utf-8"),
-  ) as unknown;
+  );
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error("Expected registry.json to be a non-empty JSON array");
   }
-  return raw.slice(0, 50);
+  return raw.map((item: unknown, index) => {
+    const server =
+      typeof item === "object" && item !== null && "server" in item
+        ? item.server
+        : undefined;
+    if (!isRegistryServer(server)) {
+      throw new Error(
+        `registry.json entry ${index} lacks a server name, description, or version`,
+      );
+    }
+    return server;
+  });
 })();
 
 const PROTO_KEYS = new Set([
@@ -1133,27 +1229,232 @@ const PROTO_KEYS = new Set([
   "__proto__",
 ]);
 
-function cleanedNameTokens(full: string): Array<string> {
-  const withoutLeadingCom = full.startsWith("com.") ? full.slice(4) : full;
-  const withoutMcp = withoutLeadingCom.split("mcp").join("");
-  return withoutMcp.split(/[^a-z0-9]+/).filter((t) => t.length > 0);
+// An expectation the law owes, or a limit under which the law accepts any
+// value of the given kind.
+type Owed<T> =
+  | { readonly kind: "owed"; readonly value: T }
+  | {
+      readonly kind: "open";
+      readonly limit: string;
+      readonly accepts: "string" | "any";
+    };
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function idTokens(id: string): Array<string> {
+  return id.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 }
 
-function modelServerName(domain: string, slug: string): string {
-  const full = `${domain}/${slug}`.toLowerCase();
-  const tokens = cleanedNameTokens(full);
-  if (tokens.length > 0) {
-    return tokens.join("-");
+function expectedServerName(
+  id: string,
+  title: string | undefined,
+): Owed<string> {
+  if (title !== undefined) {
+    const lowered = title.toLowerCase();
+    return SLUG.test(lowered)
+      ? { kind: "owed", value: lowered }
+      : { kind: "open", limit: P4_MEASURED.nonSlugTitle, accepts: "string" };
   }
-  const fallback = full
-    .split(/[^a-z0-9]+/)
-    .filter((t) => t.length > 0)
-    .join("-");
-  return fallback || "server";
+  const tokens = idTokens(id);
+  if (tokens.some((t) => t !== "mcp" && t.includes("mcp"))) {
+    return { kind: "open", limit: P4_MEASURED.mcpInToken, accepts: "string" };
+  }
+  const afterCom = id.toLowerCase().startsWith("com.")
+    ? tokens.slice(1)
+    : tokens;
+  const named = afterCom.filter((t) => t !== "mcp");
+  const chosen = named.length > 0 ? named : tokens;
+  return {
+    kind: "owed",
+    value: chosen.length > 0 ? chosen.join("-") : "server",
+  };
+}
+
+function expectedEntry(
+  server: RegistryServer,
+): Owed<Record<string, unknown> | null> {
+  const packages = server.packages ?? [];
+  const npm = packages.find((pkg) => pkg.registryType === "npm");
+  const hasRemote = (server.remotes ?? []).length > 0;
+  if (!npm && !hasRemote) {
+    return packages.some((pkg) => pkg.registryType === "pypi")
+      ? { kind: "open", limit: P4_MEASURED.pypiOnly, accepts: "any" }
+      : { kind: "owed", value: null };
+  }
+  return {
+    kind: "owed",
+    value: {
+      name: server.name,
+      ...(server.title !== undefined ? { title: server.title } : {}),
+      description: server.description,
+      version: server.version,
+      ...(server.repository?.url !== undefined
+        ? { repositoryUrl: server.repository.url }
+        : {}),
+      ...(server.remotes !== undefined ? { remotes: server.remotes } : {}),
+      ...(npm !== undefined ? { package: npm } : {}),
+    },
+  };
+}
+
+// The value the check compares: an open expectation admits any actual value
+// of the kind it accepts, so both sides become the expectation itself.
+function admitted<T>(actual: unknown, expected: Owed<T>): unknown {
+  if (expected.kind === "owed") return actual;
+  return expected.accepts === "any" || typeof actual === "string"
+    ? expected
+    : actual;
+}
+
+function owedView<T>(expected: Owed<T>): unknown {
+  return expected.kind === "owed" ? expected.value : expected;
+}
+
+const TEMPLATE_URL = (key: string) => `https://{${key}}.example.test/mcp`;
+
+const FIND_REMOTE = (key: string): RegistryRemoteDefinition => ({
+  type: "streamable-http",
+  url: TEMPLATE_URL(key),
+});
+const FIND_PACKAGES: Record<"npm" | "oci" | "pypi", RegistryPackageDefinition> =
+  {
+    npm: {
+      registryType: "npm",
+      identifier: "@acme/mcp-server",
+      transport: { type: "stdio" },
+    },
+    oci: {
+      registryType: "oci",
+      identifier: "ghcr.io/acme/mcp",
+      transport: { type: "stdio" },
+    },
+    pypi: {
+      registryType: "pypi",
+      identifier: "acme-mcp",
+      transport: { type: "stdio" },
+    },
+  };
+
+function findServer(h: FindHistory): RegistryServer {
+  const remote = FIND_REMOTE(h.varKey);
+  const targets: Record<
+    FindTarget,
+    Pick<RegistryServer, "remotes" | "packages">
+  > = {
+    remote: { remotes: [remote] },
+    npm: { packages: [FIND_PACKAGES.npm] },
+    "remote+npm": {
+      remotes: [remote],
+      packages: [FIND_PACKAGES.oci, FIND_PACKAGES.npm],
+    },
+    oci: { packages: [FIND_PACKAGES.oci] },
+    pypi: { packages: [FIND_PACKAGES.pypi] },
+    "empty-remotes": { remotes: [] },
+    none: {},
+  };
+  return {
+    name: `${h.domain}/${h.slug}`,
+    ...(h.title !== undefined ? { title: h.title } : {}),
+    description: "Test MCP",
+    version: "1.0.0",
+    repository: { url: "https://github.com/acme/mcp" },
+    ...targets[h.target],
+  };
+}
+
+interface RegistryRow {
+  readonly entry: Owed<Record<string, unknown> | null>;
+  readonly titledName: Owed<string> | null;
+  readonly untitledName: Owed<string> | null;
+}
+
+function expectedRegistryRow(server: RegistryServer): RegistryRow {
+  const entry = expectedEntry(server);
+  const parsed = entry.kind === "owed" && entry.value !== null;
+  return {
+    entry,
+    titledName: parsed ? expectedServerName(server.name, server.title) : null,
+    untitledName: parsed ? expectedServerName(server.name, undefined) : null,
+  };
+}
+
+function rowVerdict(index: number, actual: unknown, expected: RegistryRow) {
+  const row =
+    typeof actual === "object" && actual !== null
+      ? (actual as Record<string, unknown>)
+      : {};
+  return differs(
+    "registry",
+    P4_LAW,
+    {
+      index,
+      entry: admitted(row.entry, expected.entry),
+      titledName:
+        expected.titledName === null
+          ? row.titledName
+          : admitted(row.titledName, expected.titledName),
+      untitledName:
+        expected.untitledName === null
+          ? row.untitledName
+          : admitted(row.untitledName, expected.untitledName),
+    },
+    {
+      index,
+      entry: owedView(expected.entry),
+      titledName:
+        expected.titledName === null ? null : owedView(expected.titledName),
+      untitledName:
+        expected.untitledName === null ? null : owedView(expected.untitledName),
+    },
+    "bundled registry entry parsed or named differently",
+  );
+}
+
+function observed(trace: ReadonlyArray<Observation>, checkpoint: string) {
+  return trace.find((o) => o.checkpoint === checkpoint)?.value;
+}
+
+function reachedFind(h: FindHistory, name: Owed<string>): Array<string> {
+  const tokens = idTokens(`${h.domain}/${h.slug}`);
+  const afterCom = h.domain.toLowerCase().startsWith("com.")
+    ? tokens.slice(1)
+    : tokens;
+  const untitled = h.title === undefined && name.kind === "owed";
+  return [
+    ...(h.checkRegistry ? [P4_STATES.registryChecked] : []),
+    ...(h.provideValue && h.varVal.length > 0 ? [P4_STATES.resolvedUrl] : []),
+    ...(h.provideValue && h.varVal.length === 0
+      ? [P4_STATES.emptyOwnValue]
+      : []),
+    ...(!h.provideValue && PROTO_KEYS.has(h.varKey)
+      ? [P4_STATES.unsetProtoKey]
+      : []),
+    ...(h.title !== undefined && name.kind === "owed"
+      ? [P4_STATES.titledSlug]
+      : []),
+    ...(untitled &&
+    h.domain.startsWith("com.") &&
+    afterCom.some((t) => t.includes("com"))
+      ? [P4_STATES.comDomain]
+      : []),
+    ...(untitled && tokens.length > 0 && afterCom.every((t) => t === "mcp")
+      ? [P4_STATES.fallbackTokens]
+      : []),
+    ...(untitled && tokens.length === 0 ? [P4_STATES.fallbackServer] : []),
+    ...(h.target === "npm" ? [P4_STATES.npmOnly] : []),
+    ...(h.target === "remote+npm" ? [P4_STATES.hybrid] : []),
+    ...(h.target === "oci" ||
+    h.target === "empty-remotes" ||
+    h.target === "none"
+      ? [P4_STATES.noTarget]
+      : []),
+    ...(name.kind === "open" ? [name.limit] : []),
+    ...(h.target === "pypi" ? [P4_MEASURED.pypiOnly] : []),
+  ];
 }
 
 oracleProperty({
-  id: "P4 find helpers produce expected server slugs and substitute template URLs",
+  id: "P4 find helpers parse installable registry entries, name servers, and substitute template URLs",
   owns: [
     "src/find.ts#toEntry",
     "src/find.ts#resolveServerName",
@@ -1161,166 +1462,198 @@ oracleProperty({
   ],
   law: {
     statement:
-      "resolveServerName strips only a leading com. before removing mcp and joining alphanumeric tokens with hyphens (falling back to full-name alphanumeric tokens, then 'server'), resolveTemplateUrl substitutes only non-empty own keys of values so unset Object.prototype names and empty values remain as placeholders, and real registry.json entries parse cleanly via toEntry.",
-    authority: "tests/find.test.ts and src/find.ts (issue #161).",
+      "For every registry entry, toEntry returns the entry with its npm package when it has a remote or an npm package, and null when it has neither; resolveServerName returns the lowercased title when the entry has a title, and otherwise the registry id's alphanumeric tokens joined by '-' after dropping a leading com token (only when the id starts with 'com.') and every token that is exactly 'mcp', falling back to all of the id's tokens and then to 'server'; resolveTemplateUrl substitutes only non-empty own keys of values, so unset Object.prototype names and empty values stay placeholders. This holds for every entry of the bundled registry.json, with and without its title.",
+    authority:
+      "tests/find.test.ts ('searchRegistry filters out non-installable entries (no npm package and no remotes)', 'resolveServerName uses lowercased title when present', 'resolveServerName removes com and mcp from fallback name', 'resolveServerName strips only a leading com. prefix', 'resolveServerName returns 'server' as ultimate fallback', 'resolveTemplateUrl leaves Object.prototype names and empty values as placeholders'); CHANGELOG.md 2.8.0 ('Only a leading `com.` is now removed, so `com.intercom/mcp` installs as `intercom` ... and `io.github.commerce/tool` as `io-github-commerce-tool`'; '`find` no longer fills remote URL placeholders such as `{constructor}` or `{toString}` with JavaScript built-ins'); README.md and web/content/docs/02-cli/02-find.mdx ('-n, --name' defaults to the selected catalog entry name).",
     limits:
-      "Registry sample checks the first 50 entries of bundled registry.json; fallback names still strip embedded 'mcp' substrings.",
+      "A title whose lowercase is not a slug (`1-2-3-Cook!`, `0-1000 Speed Test`) is returned lowercased as it is; the check accepts any string (600 of the 1,520 parsed bundled entries at 189ca9f). An untitled id with `mcp` inside a longer token loses that substring (`io.github.acme/smcp-gateway` → `io-github-acme-s-gateway`; tests/find.test.ts pins `commcp.foo/bar` → `com-foo-bar`); the check accepts any string (9 of the 1,522 bundled ids at 189ca9f, all titled). A pypi-only entry (`io.elevenlabs/mcp`) gives null because toEntry keeps only npm packages, so find never lists it; the check accepts any result. Blank and whitespace-padded titles are not generated, since registry:verify requires a non-empty title; resolveServerName trims the title and uses the id when nothing is left. Entries without a name, description, or version are not generated; toEntry returns null for them.",
   },
   histories: {
     arbitrary: fc.record<FindHistory>({
       domain: fc.constantFrom(
         "io.neon",
         "dev.stripe",
-        "ai.supabase",
         "com.intercom",
         "com.company",
+        "com.postman",
         "io.github.commerce",
+        "io.github.acme",
         "commcp.foo",
         "com.mcp",
         "---",
       ),
       slug: fc.constantFrom(
         "postgres",
-        "billing",
         "mcp",
         "server",
         "bar-com",
+        "postman-mcp-server",
+        "smcp-gateway",
         "---",
+      ),
+      title: fc.option(
+        fc.constantFrom(
+          "Supabase",
+          "Postman",
+          "context7",
+          "GitHub-Copilot",
+          "Atlassian Rovo MCP Server",
+          "1-2-3-Cook!",
+        ),
+        { nil: undefined, freq: 2 },
+      ),
+      target: fc.constantFrom<FindTarget>(
+        "remote",
+        "npm",
+        "remote+npm",
+        "oci",
+        "pypi",
+        "empty-remotes",
+        "none",
       ),
       varKey: fc.constantFrom(
         "region",
         "tenant",
-        "env",
         "constructor",
         "toString",
         "hasOwnProperty",
         "__proto__",
       ),
-      varVal: fc.constantFrom("us-east", "acme", "prod", ""),
+      varVal: fc.constantFrom("us-east", "acme", ""),
       provideValue: fc.boolean(),
+      // The registry pass reads the same bundled entries every time, so most
+      // generated histories skip it to keep the file fast.
+      checkRegistry: fc.oneof(
+        { weight: 9, arbitrary: fc.constant(false) },
+        { weight: 1, arbitrary: fc.constant(true) },
+      ),
     }),
     runs: 30,
     fixedSeeds: [20261210],
-    bases: 1,
     states: Object.values(P4_STATES),
-    measured: [],
+    measured: Object.values(P4_MEASURED),
     constructed: [
       {
-        name: "substitute template URL and validate registry sample",
-        enters: [P4_STATES.resolvedUrl, P4_STATES.registryChecked],
-        build: () => ({
-          domain: "io.neon",
-          slug: "postgres",
+        name: "every bundled registry entry, with and without its title",
+        enters: [P4_STATES.registryChecked, P4_STATES.resolvedUrl],
+        build: (base): FindHistory => ({
+          ...base,
           varKey: "region",
           varVal: "us-east",
           provideValue: true,
+          checkRegistry: true,
+        }),
+      },
+      {
+        name: "titled com.postman/postman-mcp-server is named by its title",
+        enters: [P4_STATES.titledSlug],
+        build: (base): FindHistory => ({
+          ...base,
+          domain: "com.postman",
+          slug: "postman-mcp-server",
+          title: "Postman",
+          checkRegistry: false,
         }),
       },
       {
         name: "com.intercom/mcp keeps intercom and leaves {constructor} unset",
-        enters: [
-          P4_STATES.comDomain,
-          P4_STATES.unsetProtoKey,
-          P4_STATES.registryChecked,
-        ],
-        build: () => ({
+        enters: [P4_STATES.comDomain, P4_STATES.unsetProtoKey],
+        build: (base): FindHistory => ({
+          ...base,
           domain: "com.intercom",
           slug: "mcp",
+          title: undefined,
+          checkRegistry: false,
           varKey: "constructor",
-          varVal: "us-east",
           provideValue: false,
         }),
       },
       {
-        name: "commcp.foo/bar-com keeps inner com after mcp removal",
-        enters: [P4_STATES.unsetProtoKey, P4_STATES.registryChecked],
-        build: () => ({
-          domain: "commcp.foo",
-          slug: "bar-com",
-          varKey: "toString",
-          varVal: "acme",
-          provideValue: false,
-        }),
-      },
-      {
-        name: "com.mcp/mcp falls back to full-name tokens and keeps empty own value as placeholder",
-        enters: [
-          P4_STATES.fallbackTokens,
-          P4_STATES.emptyOwnValue,
-          P4_STATES.registryChecked,
-        ],
-        build: () => ({
+        name: "com.mcp/mcp keeps every token and an empty own value stays a placeholder",
+        enters: [P4_STATES.fallbackTokens, P4_STATES.emptyOwnValue],
+        build: (base): FindHistory => ({
+          ...base,
           domain: "com.mcp",
           slug: "mcp",
+          title: undefined,
+          checkRegistry: false,
           varKey: "region",
           varVal: "",
           provideValue: true,
         }),
       },
       {
-        name: "punctuation-only name falls back to server",
-        enters: [P4_STATES.fallbackServer, P4_STATES.registryChecked],
-        build: () => ({
+        name: "punctuation-only id falls back to server",
+        enters: [P4_STATES.fallbackServer],
+        build: (base): FindHistory => ({
+          ...base,
           domain: "---",
           slug: "---",
-          varKey: "env",
-          varVal: "prod",
-          provideValue: true,
+          title: undefined,
+          checkRegistry: false,
+        }),
+      },
+      {
+        name: "npm-only entry",
+        enters: [P4_STATES.npmOnly],
+        build: (base): FindHistory => ({
+          ...base,
+          target: "npm",
+          checkRegistry: false,
+        }),
+      },
+      {
+        name: "remote entry listing an oci package before its npm package",
+        enters: [P4_STATES.hybrid],
+        build: (base): FindHistory => ({
+          ...base,
+          target: "remote+npm",
+          checkRegistry: false,
+        }),
+      },
+      {
+        name: "oci-only entry",
+        enters: [P4_STATES.noTarget],
+        build: (base): FindHistory => ({
+          ...base,
+          target: "oci",
+          checkRegistry: false,
+        }),
+      },
+      {
+        name: "empty remote list and no package",
+        enters: [P4_STATES.noTarget],
+        build: (base): FindHistory => ({
+          ...base,
+          target: "empty-remotes",
+          checkRegistry: false,
         }),
       },
     ],
   },
   resolve: (h) => h,
-  model: (h) => ({
-    threw: false,
-    expectedUrl:
-      h.provideValue && h.varVal.length > 0
-        ? `https://${h.varVal}.example.test/mcp`
-        : `https://{${h.varKey}}.example.test/mcp`,
-    allValidRegistryEntries: true,
-    resolvedName: modelServerName(h.domain, h.slug),
-  }),
-  reached: (h) => {
-    const full = `${h.domain}/${h.slug}`.toLowerCase();
-    const cleanedTokens = cleanedNameTokens(full);
-    const fullTokens = full.split(/[^a-z0-9]+/).filter((t) => t.length > 0);
-    return [
-      P4_STATES.registryChecked,
-      ...(h.provideValue && h.varVal.length > 0 ? [P4_STATES.resolvedUrl] : []),
-      ...(h.provideValue && h.varVal.length === 0
-        ? [P4_STATES.emptyOwnValue]
-        : []),
-      ...(!h.provideValue && PROTO_KEYS.has(h.varKey)
-        ? [P4_STATES.unsetProtoKey]
-        : []),
-      ...(h.domain.startsWith("com.") &&
-      (h.domain.slice(4).includes("com") || h.slug.includes("com"))
-        ? [P4_STATES.comDomain]
-        : []),
-      ...(cleanedTokens.length === 0 && fullTokens.length > 0
-        ? [P4_STATES.fallbackTokens]
-        : []),
-      ...(cleanedTokens.length === 0 && fullTokens.length === 0
-        ? [P4_STATES.fallbackServer]
-        : []),
-    ];
+  // The generated entry, its name, and its URL come from the history alone;
+  // the registry rows come from each bundled entry's own fields.
+  model: (h) => {
+    const server = findServer(h);
+    return {
+      entry: expectedEntry(server),
+      name: expectedServerName(server.name, h.title),
+      url:
+        h.provideValue && h.varVal.length > 0
+          ? `https://${h.varVal}.example.test/mcp`
+          : TEMPLATE_URL(h.varKey),
+      registry: h.checkRegistry
+        ? BUNDLED_REGISTRY.map(expectedRegistryRow)
+        : [],
+    };
   },
+  reached: (h, _trace, expected) => reachedFind(h, expected.name),
   driver: async (plan, observe) => {
+    const asData = (value: unknown): unknown =>
+      value === null ? null : JSON.parse(JSON.stringify(value));
     try {
-      const entry = toEntry({
-        server: {
-          name: `${plan.domain}/${plan.slug}`,
-          description: "Test MCP",
-          version: "1.0.0",
-          remotes: [
-            {
-              type: "streamable-http",
-              url: `https://{${plan.varKey}}.example.test/mcp`,
-            },
-          ],
-        },
-      });
-      const resolvedName = entry ? resolveServerName(entry) : "";
+      const server = findServer(plan);
       const values: Record<string, string> = {};
       if (plan.provideValue) {
         Object.defineProperty(values, plan.varKey, {
@@ -1329,50 +1662,91 @@ oracleProperty({
           configurable: true,
         });
       }
-      const resolvedUrl = resolveTemplateUrl(
-        `https://{${plan.varKey}}.example.test/mcp`,
-        values,
+      observe("find", {
+        entry: asData(toEntry({ server })),
+        name: resolveServerName({
+          name: server.name,
+          title: plan.title,
+          description: server.description,
+          version: server.version,
+        }),
+        url: resolveTemplateUrl(TEMPLATE_URL(plan.varKey), values),
+      });
+      observe(
+        "registry",
+        plan.checkRegistry
+          ? BUNDLED_REGISTRY.map((raw) => {
+              const entry = toEntry({ server: raw });
+              return {
+                entry: asData(entry),
+                titledName: entry ? resolveServerName(entry) : null,
+                untitledName: entry
+                  ? resolveServerName({ ...entry, title: undefined })
+                  : null,
+              };
+            })
+          : [],
       );
-      const allValidRegistryEntries = REAL_REGISTRY_SAMPLE.every((item) => {
-        const e = toEntry(
-          (item as Record<string, unknown>).server
-            ? (item as { server: Record<string, unknown> })
-            : { server: item as Record<string, unknown> },
-        );
-        return e !== null;
-      });
-      observe("find", {
-        threw: false,
-        expectedUrl: resolvedUrl,
-        allValidRegistryEntries,
-        resolvedName,
-      });
     } catch (err) {
-      observe("find", {
-        threw: true,
-        error: err instanceof Error ? err.message : String(err),
-      });
+      observe("error", err instanceof Error ? err.message : String(err));
     }
   },
   timeout: TIMEOUT,
   check: (_plan, trace, expected) => {
-    const actual = trace.find((o) => o.checkpoint === "find")?.value;
-    return (
-      differs(
-        "find helpers",
-        "P4 find helpers",
-        actual,
-        expected,
-        "find helper invariant failed",
-      ) ?? pass
+    const error = observed(trace, "error");
+    if (error !== undefined) {
+      return (
+        differs("find", P4_LAW, error, undefined, "find helper threw") ?? pass
+      );
+    }
+    const find = observed(trace, "find");
+    const actual =
+      typeof find === "object" && find !== null
+        ? (find as Record<string, unknown>)
+        : {};
+    const findVerdict = differs(
+      "find",
+      P4_LAW,
+      {
+        entry: admitted(actual.entry, expected.entry),
+        name: admitted(actual.name, expected.name),
+        url: actual.url,
+      },
+      {
+        entry: owedView(expected.entry),
+        name: owedView(expected.name),
+        url: expected.url,
+      },
+      "find helper result differs",
     );
+    if (findVerdict) return findVerdict;
+    const registry = observed(trace, "registry");
+    if (
+      !Array.isArray(registry) ||
+      registry.length !== expected.registry.length
+    ) {
+      return (
+        differs(
+          "registry",
+          P4_LAW,
+          Array.isArray(registry) ? registry.length : registry,
+          expected.registry.length,
+          "registry pass did not cover every bundled entry",
+        ) ?? pass
+      );
+    }
+    for (const [index, row] of expected.registry.entries()) {
+      const verdict = rowVerdict(index, registry[index], row);
+      if (verdict) return verdict;
+    }
+    return pass;
   },
   calibrations: [
     {
       name: "template URL left unreplaced",
-      law: "P4 find helpers",
+      law: P4_LAW,
       history: {
-        constructed: "substitute template URL and validate registry sample",
+        constructed: "every bundled registry entry, with and without its title",
       },
       corrupt: (trace) =>
         trace.map((o) =>
@@ -1381,7 +1755,7 @@ oracleProperty({
                 checkpoint: o.checkpoint,
                 value: {
                   ...(o.value as Record<string, unknown>),
-                  expectedUrl: "https://{region}.example.test/mcp",
+                  url: "https://{region}.example.test/mcp",
                 },
               }
             : o,
@@ -1389,7 +1763,7 @@ oracleProperty({
     },
     {
       name: "prototype key filled with Object.prototype method",
-      law: "P4 find helpers",
+      law: P4_LAW,
       history: {
         constructed:
           "com.intercom/mcp keeps intercom and leaves {constructor} unset",
@@ -1401,18 +1775,18 @@ oracleProperty({
                 checkpoint: o.checkpoint,
                 value: {
                   ...(o.value as Record<string, unknown>),
-                  expectedUrl:
-                    "https://function Object() { [native code] }.example.test/mcp",
+                  url: "https://function Object() { [native code] }.example.test/mcp",
                 },
               }
             : o,
         ),
     },
     {
-      name: "resolveServerName collapses to fallback 'server'",
-      law: "P4 find helpers",
+      name: "com stripped anywhere in the id names com.intercom/mcp inter",
+      law: P4_LAW,
       history: {
-        constructed: "substitute template URL and validate registry sample",
+        constructed:
+          "com.intercom/mcp keeps intercom and leaves {constructor} unset",
       },
       corrupt: (trace) =>
         trace.map((o) =>
@@ -1421,8 +1795,129 @@ oracleProperty({
                 checkpoint: o.checkpoint,
                 value: {
                   ...(o.value as Record<string, unknown>),
-                  resolvedName: "server",
+                  name: "inter",
                 },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "titled entry named from its id",
+      law: P4_LAW,
+      history: {
+        constructed:
+          "titled com.postman/postman-mcp-server is named by its title",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "find"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  name: "postman-server",
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "oci-only entry parsed as installable",
+      law: P4_LAW,
+      history: { constructed: "oci-only entry" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "find"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  entry: { name: "oci-only" },
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "hybrid entry keeps the first package instead of the npm one",
+      law: P4_LAW,
+      history: {
+        constructed:
+          "remote entry listing an oci package before its npm package",
+      },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint !== "find") return o;
+          const value = o.value as { entry: Record<string, unknown> };
+          return {
+            checkpoint: o.checkpoint,
+            value: {
+              ...value,
+              entry: {
+                ...value.entry,
+                package: FIND_PACKAGES.oci,
+              },
+            },
+          };
+        }),
+    },
+    {
+      name: "registry pass checks only the first 50 entries",
+      law: P4_LAW,
+      history: {
+        constructed: "every bundled registry entry, with and without its title",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "registry" && Array.isArray(o.value)
+            ? { checkpoint: o.checkpoint, value: o.value.slice(0, 50) }
+            : o,
+        ),
+    },
+    {
+      name: "bundled entry drops its title when parsed",
+      law: P4_LAW,
+      history: {
+        constructed: "every bundled registry entry, with and without its title",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "registry" && Array.isArray(o.value)
+            ? {
+                checkpoint: o.checkpoint,
+                value: o.value.map((row: { entry: unknown }) =>
+                  typeof row.entry === "object" && row.entry !== null
+                    ? {
+                        ...row,
+                        entry: Object.fromEntries(
+                          Object.entries(row.entry).filter(
+                            ([key]) => key !== "title",
+                          ),
+                        ),
+                      }
+                    : row,
+                ),
+              }
+            : o,
+        ),
+    },
+    {
+      name: "bundled entries named from their ids despite their titles",
+      law: P4_LAW,
+      history: {
+        constructed: "every bundled registry entry, with and without its title",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "registry" && Array.isArray(o.value)
+            ? {
+                checkpoint: o.checkpoint,
+                value: o.value.map(
+                  (row: { titledName: unknown; untitledName: unknown }) => ({
+                    ...row,
+                    titledName: row.untitledName,
+                  }),
+                ),
               }
             : o,
         ),
@@ -1431,22 +1926,124 @@ oracleProperty({
 });
 
 // ---------------------------------------------------------------------------
-// P5: schema.ts & config.ts round-trip
+// P5: schema.ts guards and config.ts persistence
+//
+// The CLI config lives in `$XDG_CONFIG_HOME/add-mcp/config.json`. Saving the
+// selected agents or the find registries and reading them back returns what
+// was saved (tests/config.test.ts); registries never saved read back as an
+// empty list, which `add-mcp find` takes as unconfigured. A saved registry list that still names the
+// old default registry is rewritten on the next read: the URL becomes the
+// add-mcp.com one, the old or a missing label becomes "add-mcp registry", a
+// custom label stays, and the duplicate the rewrite produces is dropped. The
+// rewrite is written back to config.json (tests/config.test.ts, "migrates the
+// legacy registry URL and persists it"), so the driver reads the file after
+// the last call and the model predicts its whole content, not only what the
+// calls return.
+
+const REGISTRY_MODES = [
+  "unsaved",
+  "empty",
+  "custom",
+  "legacy-before-new",
+  "legacy-label-beside-official",
+  "legacy-custom-label",
+  "new-before-legacy",
+] as const;
+
+type RegistryMode = (typeof REGISTRY_MODES)[number];
 
 interface ConfigSchemaHistory {
   readonly agents: ReadonlyArray<string>;
-  readonly registryMode: "empty" | "custom" | "legacy-migrated";
+  readonly registryMode: RegistryMode;
 }
 
+const P5_LAW = "P5 schema guards and config round-trip";
+
+const LEGACY_LABEL = "integrations.sh MCP registry";
+const NEW_REGISTRY = {
+  url: DEFAULT_FIND_REGISTRY_URL,
+  label: DEFAULT_FIND_REGISTRY_LABEL,
+};
+const CUSTOM_REGISTRY = {
+  url: "https://registry.example.test/v0/servers",
+  label: "custom",
+};
+
+// The lists each history saves: none, the ones tests/config.test.ts saves,
+// plus a legacy entry followed by an unlabeled new one.
+const SAVED_REGISTRIES: Record<
+  RegistryMode,
+  ReadonlyArray<{ url: string; label?: string }> | undefined
+> = {
+  unsaved: undefined,
+  empty: [],
+  custom: [CUSTOM_REGISTRY],
+  "legacy-before-new": [
+    { url: LEGACY_FIND_REGISTRY_URL },
+    { url: DEFAULT_FIND_REGISTRY_URL },
+  ],
+  "legacy-label-beside-official": [
+    { url: LEGACY_FIND_REGISTRY_URL, label: LEGACY_LABEL },
+    {
+      url: "https://registry.modelcontextprotocol.io/v0.1/servers",
+      label: "Official Anthropic registry",
+    },
+  ],
+  "legacy-custom-label": [
+    { url: LEGACY_FIND_REGISTRY_URL, label: "My pinned registry" },
+  ],
+  "new-before-legacy": [
+    NEW_REGISTRY,
+    { url: LEGACY_FIND_REGISTRY_URL, label: LEGACY_LABEL },
+  ],
+};
+
 const P5_STATES = {
+  unsavedRegistry: "never-saved find registries read back as empty",
   emptyRegistry: "empty find registries round-tripped",
   customRegistry: "custom find registry saved and read back",
   legacyMigrated: "legacy find registry URL migrated and deduplicated",
+  legacyLabel: "legacy label replaced beside another registry",
+  customLabel: "custom label kept on the migrated URL",
+  newBeforeLegacy: "legacy entry after the new URL dropped",
   selectedAgents: "selected agents round-tripped",
 } as const;
 
+const P5_MODE_STATES: Record<RegistryMode, string> = {
+  unsaved: P5_STATES.unsavedRegistry,
+  empty: P5_STATES.emptyRegistry,
+  custom: P5_STATES.customRegistry,
+  "legacy-before-new": P5_STATES.legacyMigrated,
+  "legacy-label-beside-official": P5_STATES.legacyLabel,
+  "legacy-custom-label": P5_STATES.customLabel,
+  "new-before-legacy": P5_STATES.newBeforeLegacy,
+};
+
+// The decision's rule, entry by entry: the legacy URL becomes the new one, a
+// missing or legacy label becomes the new label, any other label stays, and
+// a later entry whose URL is already listed is dropped.
+function readBackRegistries(
+  saved: ReadonlyArray<{ url: string; label?: string }>,
+): Array<{ url: string; label?: string }> {
+  const read: Array<{ url: string; label?: string }> = [];
+  for (const entry of saved) {
+    const next =
+      entry.url !== LEGACY_FIND_REGISTRY_URL
+        ? entry
+        : {
+            url: DEFAULT_FIND_REGISTRY_URL,
+            label:
+              entry.label === undefined || entry.label === LEGACY_LABEL
+                ? DEFAULT_FIND_REGISTRY_LABEL
+                : entry.label,
+          };
+    if (!read.some((kept) => kept.url === next.url)) read.push(next);
+  }
+  return read;
+}
+
 oracleProperty({
-  id: "P5 schema guards and CLI config round-trip cleanly",
+  id: "P5 schema guards and CLI config round-trip and persist migrations",
   owns: [
     "src/schema.ts#isPrototypeMemberName",
     "src/schema.ts#isBearerTokenEnvName",
@@ -1457,9 +2054,11 @@ oracleProperty({
   ],
   law: {
     statement:
-      "isPrototypeMemberName rejects __proto__/constructor/toString and accepts ordinary names; isBearerTokenEnvName enforces POSIX env identifiers; saveSelectedAgents/getLastSelectedAgents and saveFindRegistries/getFindRegistries round-trip accurately and migrate legacy registry URLs.",
-    authority: "tests/config.test.ts and src/schema.ts.",
-    limits: "Runs inside the sandboxed HOME directory.",
+      "isPrototypeMemberName rejects __proto__/constructor/toString and accepts ordinary names; isBearerTokenEnvName enforces POSIX env identifiers; saveSelectedAgents/getLastSelectedAgents and saveFindRegistries/getFindRegistries round-trip accurately, a registry list that was never saved reading back as empty and staying out of config.json; getFindRegistries rewrites the legacy registry URL to the default one, giving a missing or legacy label the default label and keeping a custom label, drops the duplicate this produces, and writes the migrated list back to $XDG_CONFIG_HOME/add-mcp/config.json beside the saved agents.",
+    authority:
+      "tests/config.test.ts ('readConfig returns empty config for missing file', 'getFindRegistries migrates the legacy registry URL and persists it', 'keeps a custom label on the migrated URL', 'dedupes when old and new URLs both exist', 'respects XDG_CONFIG_HOME') and src/schema.ts; Decision by Andre Landgraf (GitHub andrelandgraf), 2026-07-06: saved configs pointing at the old registry URL are rewritten automatically on the next run, preserving custom labels and deduping (#69).",
+    limits:
+      "Runs inside the sandboxed HOME, starting each history from a missing config.json and no legacy ~/.agents/.mcp-lock.json. readConfig treats a config.json that does not parse, such as a truncated file, as empty: getLastSelectedAgents returns undefined and the next save overwrites the file; no history starts from an existing file. Lists where the rewrite makes two entries share a URL are generated only with the new URL's entry carrying the default label or no label, so the check never decides which of two different labels survives.",
   },
   histories: {
     arbitrary: fc.record<ConfigSchemaHistory>({
@@ -1467,71 +2066,38 @@ oracleProperty({
         fc.constantFrom("cursor", "claude-code", "codex", "opencode"),
         { minLength: 1, maxLength: 3 },
       ),
-      registryMode: fc.constantFrom(
-        "empty" as const,
-        "custom" as const,
-        "legacy-migrated" as const,
-      ),
+      registryMode: fc.constantFrom(...REGISTRY_MODES),
     }),
     runs: 12,
     fixedSeeds: [20261210],
-    bases: 1,
     states: Object.values(P5_STATES),
     measured: [],
-    constructed: [
-      {
-        name: "empty registry with selected agents",
-        enters: [P5_STATES.emptyRegistry, P5_STATES.selectedAgents],
-        build: () => ({ agents: ["cursor", "codex"], registryMode: "empty" }),
-      },
-      {
-        name: "custom registry with selected agents",
-        enters: [P5_STATES.customRegistry, P5_STATES.selectedAgents],
-        build: () => ({
-          agents: ["claude-code"],
-          registryMode: "custom",
-        }),
-      },
-      {
-        name: "legacy registry migrated and deduplicated",
-        enters: [P5_STATES.legacyMigrated, P5_STATES.selectedAgents],
-        build: () => ({
-          agents: ["opencode"],
-          registryMode: "legacy-migrated",
-        }),
-      },
-    ],
+    constructed: REGISTRY_MODES.map((registryMode) => ({
+      name: `${registryMode} registries with selected agents`,
+      enters: [P5_MODE_STATES[registryMode], P5_STATES.selectedAgents],
+      build: (base: ConfigSchemaHistory): ConfigSchemaHistory => ({
+        ...base,
+        registryMode,
+      }),
+    })),
   },
   resolve: (h) => h,
-  model: (h) => ({
-    protoGuardOk: true,
-    envGuardOk: true,
-    agents: [...h.agents],
-    registries:
-      h.registryMode === "empty"
-        ? []
-        : h.registryMode === "custom"
-          ? [
-              {
-                url: "https://registry.example.test/v0/servers",
-                label: "custom",
-              },
-            ]
-          : [
-              {
-                url: DEFAULT_FIND_REGISTRY_URL,
-                label: DEFAULT_FIND_REGISTRY_LABEL,
-              },
-            ],
-  }),
-  reached: (h) => [
-    P5_STATES.selectedAgents,
-    h.registryMode === "empty"
-      ? P5_STATES.emptyRegistry
-      : h.registryMode === "custom"
-        ? P5_STATES.customRegistry
-        : P5_STATES.legacyMigrated,
-  ],
+  model: (h) => {
+    const saved = SAVED_REGISTRIES[h.registryMode];
+    const registries = readBackRegistries(saved ?? []);
+    return {
+      protoGuardOk: true,
+      envGuardOk: true,
+      agents: [...h.agents],
+      registries,
+      file: {
+        version: 1,
+        lastSelectedAgents: [...h.agents],
+        ...(saved === undefined ? {} : { findRegistries: registries }),
+      },
+    };
+  },
+  reached: (h) => [P5_STATES.selectedAgents, P5_MODE_STATES[h.registryMode]],
   driver: async (plan, observe) => {
     const xdgDir = mkdtempSync(join(tmpdir(), "add-mcp-config-oracle-"));
     const prevXdg = process.env.XDG_CONFIG_HOME;
@@ -1552,27 +2118,24 @@ oracleProperty({
 
       await saveSelectedAgents([...plan.agents]);
       const gotAgents = (await getLastSelectedAgents()) ?? [];
-
-      if (plan.registryMode === "custom") {
-        await saveFindRegistries([
-          { url: "https://registry.example.test/v0/servers", label: "custom" },
-        ]);
-      } else if (plan.registryMode === "legacy-migrated") {
-        await saveFindRegistries([
-          { url: LEGACY_FIND_REGISTRY_URL },
-          { url: DEFAULT_FIND_REGISTRY_URL },
-        ]);
-      } else {
-        await saveFindRegistries([]);
+      const saved = SAVED_REGISTRIES[plan.registryMode];
+      if (saved !== undefined) {
+        await saveFindRegistries(saved.map((entry) => ({ ...entry })));
       }
       const regs = await getFindRegistries();
+      const file: unknown = JSON.parse(
+        readFileSync(join(xdgDir, "add-mcp", "config.json"), "utf-8"),
+      );
 
       observe("cfg", {
         protoGuardOk,
         envGuardOk,
         agents: gotAgents,
         registries: regs,
+        file,
       });
+    } catch (err) {
+      observe("error", err instanceof Error ? err.message : String(err));
     } finally {
       if (prevXdg === undefined) {
         delete process.env.XDG_CONFIG_HOME;
@@ -1583,40 +2146,41 @@ oracleProperty({
     }
   },
   timeout: TIMEOUT,
-  check: (_plan, trace, expected) => {
-    const actual = trace.find((o) => o.checkpoint === "cfg")?.value;
-    return (
-      differs(
-        "schema & config",
-        "P5 schema guards and config round-trip",
-        actual,
-        expected,
-        "schema guard or config round-trip failed",
-      ) ?? pass
-    );
-  },
+  check: (_plan, trace, expected) =>
+    differs(
+      "cfg",
+      P5_LAW,
+      observed(trace, "error"),
+      undefined,
+      "config call threw",
+    ) ??
+    differs(
+      "cfg",
+      P5_LAW,
+      observed(trace, "cfg"),
+      expected,
+      "schema guard, config round-trip, or persisted config differs",
+    ) ??
+    pass,
   calibrations: [
     {
       name: "selected agents lost on read",
-      law: "P5 schema guards and config round-trip",
-      history: { constructed: "empty registry with selected agents" },
+      law: P5_LAW,
+      history: { constructed: "empty registries with selected agents" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "cfg"
             ? {
                 checkpoint: o.checkpoint,
-                value: {
-                  ...(o.value as Record<string, unknown>),
-                  agents: [],
-                },
+                value: { ...(o.value as Record<string, unknown>), agents: [] },
               }
             : o,
         ),
     },
     {
       name: "custom registry label dropped on round-trip",
-      law: "P5 schema guards and config round-trip",
-      history: { constructed: "custom registry with selected agents" },
+      law: P5_LAW,
+      history: { constructed: "custom registries with selected agents" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "cfg"
@@ -1624,13 +2188,54 @@ oracleProperty({
                 checkpoint: o.checkpoint,
                 value: {
                   ...(o.value as Record<string, unknown>),
-                  registries: [
-                    { url: "https://registry.example.test/v0/servers" },
-                  ],
+                  registries: [{ url: CUSTOM_REGISTRY.url }],
                 },
               }
             : o,
         ),
+    },
+    {
+      name: "custom label replaced by the default label on migration",
+      law: P5_LAW,
+      history: {
+        constructed: "legacy-custom-label registries with selected agents",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "cfg"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  registries: [NEW_REGISTRY],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "migration returned but config.json keeps the legacy URL",
+      law: P5_LAW,
+      history: {
+        constructed:
+          "legacy-label-beside-official registries with selected agents",
+      },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint !== "cfg") return o;
+          const value = o.value as { file: Record<string, unknown> };
+          return {
+            checkpoint: o.checkpoint,
+            value: {
+              ...value,
+              file: {
+                ...value.file,
+                findRegistries:
+                  SAVED_REGISTRIES["legacy-label-beside-official"],
+              },
+            },
+          };
+        }),
     },
   ],
 });
