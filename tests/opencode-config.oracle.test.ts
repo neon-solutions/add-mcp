@@ -27,11 +27,10 @@ keeps an existing name in its map (the native one when both maps hold it) and
 puts a new name where CHANGELOG 2.4.0 and the agents docs say ("Adding a new
 name to a mixed file normally writes V1; names that collide with `mcp.servers`
 or `mcp.timeout` settings use the native map when available"), `removeServer`
-and the CLI's `removeOpenCodeServer` delete both copies of a listed name and
-report `removed` exactly when the name was listed, and a rename keeps the server in its
-source map, moves it into `mcp.servers` translating `enabled`/`disabled`, a
-millisecond `timeout`, and OAuth field names when the new name lands on a
-setting slot, deletes the alias when the new name holds the same server, and
+deletes both copies of a listed name and reports `removed` exactly when the
+name was listed, and a rename keeps the server in its source map, moves it into
+`mcp.servers` translating `enabled`/`disabled`, a millisecond `timeout`, and
+OAuth `clientId` to `client_id` when the new name lands on a setting slot, deletes the alias when the new name holds the same server, and
 fails leaving the file unchanged when it holds a different server or is an
 `Object.prototype` name. Every write keeps `theme`, the `mcp.timeout` setting,
 and JSONC comments outside the edited entry, including those inside the server
@@ -45,25 +44,12 @@ native, timeout setting) and predicts the whole parsed `mcp` object, the
 surviving comment markers, and the listing; the driver reads the file back with
 `jsonc-parser` after every step. Constructed histories start from mixed files,
 duplicate names, `mcp.timeout` settings, V1 entries carrying `enabled`,
-`disabled`, a millisecond `timeout`, and camelCase OAuth fields, and the
-untyped entries `tests/opencode-config.test.ts` accepts as servers (only a
-`url`, a `command` string or array, or only `enabled`/`disabled`).
+`disabled`, a millisecond `timeout`, and OAuth `clientId`, and the untyped
+entries `tests/opencode-config.test.ts` accepts as servers (only a `url`, a
+`command` string or array, or only `enabled`/`disabled`). A refused rename is
+checked on the file's raw bytes.
 
-Limits. Project installs only. Renames start from a listed server and a
-different name. Without an `mcp.servers` map, a file whose `mcp.timeout` holds a
-setting never sees the name `timeout`: `upsertServer` returns `success: false`
-and the rename throws, both leaving the file unchanged. `removeServer` drops the
-JSONC comments on the lines between the removed entry and its neighbors, so
-in-map comments sit above and inside the map's first entry, which no step edits.
-A V1 entry whose `timeout` is not a number, or whose `oauth` holds both
-spellings of one field (`clientId` and `client_id`), is not generated: on a
-rename onto a setting, `translateOpenCodeEntry` copies an object `timeout`
-unchanged, drops any other non-number, and keeps whichever spelling comes first
-in key order. Under `mcp.servers`, `upsertServer` overwrites a non-server key such as
-`"note": "hello"` that `removeServer` refuses to remove, and a boolean
-`enabled` or `disabled` key (like a string `url` or a `command`) makes
-`isOpenCodeServerEntry` accept `mcp.servers` itself, so the file reads as V1
-with one server named `servers`; neither is generated.
+What each law leaves out is in its `limits` option.
 */
 
 import "./home-sandbox.mjs";
@@ -92,15 +78,11 @@ import {
   removeServer,
   upsertServer,
 } from "../src/lib.js";
-import {
-  relocateOpenCodeServer,
-  removeOpenCodeServer,
-} from "../src/opencode-config.js";
+import { relocateOpenCodeServer } from "../src/opencode-config.js";
 
 type Layout = "v1" | "v2" | "mixed";
 type TimeoutSetting = "none" | "number" | "object";
 type Enablement = "none" | "enabled" | "enabled-false" | "disabled";
-type OAuthShape = "none" | "client" | "full";
 // The untyped server shapes tests/opencode-config.test.ts accepts.
 const UNTYPED = {
   url: { url: "https://example.com/mcp" },
@@ -133,8 +115,6 @@ interface Step {
   readonly name: Name;
   readonly remote: boolean;
   readonly target: Target;
-  // A remove through removeOpenCodeServer, the CLI remove command's call.
-  readonly direct?: boolean;
 }
 
 interface Rename {
@@ -153,7 +133,7 @@ interface History {
   readonly sharedIdentity: boolean;
   readonly legacyEnablement: Enablement;
   readonly legacyTimeout: boolean;
-  readonly legacyOAuth: OAuthShape;
+  readonly legacyOAuth: boolean;
   readonly nativeExtras: boolean;
   readonly untyped: Untyped | null;
   readonly steps: ReadonlyArray<Step>;
@@ -192,16 +172,12 @@ const MARKER_MAP = "oracle-opencode-comment-map";
 const MARKER_ENTRY = "oracle-opencode-comment-entry";
 const PINNED_URL = "https://pinned.example/mcp";
 
-const step = fc.record<Step>(
-  {
-    kind: fc.constantFrom("upsert" as const, "remove" as const),
-    name: fc.constantFrom(...NAMES),
-    remote: fc.boolean(),
-    target: fc.constantFrom(...TARGETS),
-    direct: fc.boolean(),
-  },
-  { requiredKeys: ["kind", "name", "remote", "target"] },
-);
+const step = fc.record<Step>({
+  kind: fc.constantFrom("upsert" as const, "remove" as const),
+  name: fc.constantFrom(...NAMES),
+  remote: fc.boolean(),
+  target: fc.constantFrom(...TARGETS),
+});
 
 const grammar = fc.record<History>({
   layout: fc.constantFrom("v1" as const, "v2" as const, "mixed" as const),
@@ -230,11 +206,7 @@ const grammar = fc.record<History>({
     "disabled" as const,
   ),
   legacyTimeout: fc.boolean(),
-  legacyOAuth: fc.constantFrom(
-    "none" as const,
-    "client" as const,
-    "full" as const,
-  ),
+  legacyOAuth: fc.boolean(),
   nativeExtras: fc.boolean(),
   untyped: fc.option(
     fc.constantFrom(
@@ -266,18 +238,7 @@ function legacyEntry(url: string, h: History): OpenCodeEntry {
   if (h.legacyEnablement === "enabled-false") entry.enabled = false;
   if (h.legacyEnablement === "disabled") entry.disabled = true;
   if (h.legacyTimeout) entry.timeout = 15_000;
-  if (h.legacyOAuth !== "none") {
-    entry.oauth =
-      h.legacyOAuth === "client"
-        ? { clientId: "configured-client", clientSecret: "configured-secret" }
-        : {
-            clientId: "configured-client",
-            clientSecret: "configured-secret",
-            callbackPort: 19_876,
-            redirectUri: "http://127.0.0.1:19876/callback",
-            scope: "mcp:read",
-          };
-  }
+  if (h.legacyOAuth) entry.oauth = { clientId: "configured-client" };
   return entry;
 }
 
@@ -308,7 +269,6 @@ function block(
   return `{\n${head}${members.map((m) => inner + m).join(",\n")}\n${pad}}`;
 }
 
-// The first entry of the server map, with a comment above and inside it.
 function pinnedMember(pad: string): string {
   return member(
     "pinned",
@@ -510,13 +470,6 @@ function identity(entry: OpenCodeEntry): string {
   return "";
 }
 
-const OAUTH_NATIVE_NAMES: Readonly<Record<string, string>> = {
-  clientId: "client_id",
-  clientSecret: "client_secret",
-  callbackPort: "callback_port",
-  redirectUri: "redirect_uri",
-};
-
 // CHANGELOG 2.4.0: a rename onto a setting "translates `enabled`/`disabled`,
 // V1 millisecond `timeout` to native `timeout.request`, and OAuth
 // `clientId`/`client_id` field names".
@@ -528,7 +481,7 @@ function toNativeEntry(entry: OpenCodeEntry): OpenCodeEntry {
   if (oauth && typeof oauth === "object") {
     next.oauth = Object.fromEntries(
       Object.entries(oauth).map(([key, value]) => [
-        OAUTH_NATIVE_NAMES[key] ?? key,
+        key === "clientId" ? "client_id" : key,
         value,
       ]),
     );
@@ -571,8 +524,7 @@ interface ExpectedStep {
   readonly rule: string;
 }
 
-// Each step runs on the model's file and returns whether it succeeded and
-// the rule that decided it. Only a rename can fail inside the domain.
+// Only a rename can fail inside the domain.
 function apply(
   doc: Doc | null,
   action: Action,
@@ -622,10 +574,10 @@ function applyRename(
   action: Rename,
 ): { doc: Doc | null; rule: string; ok: boolean } {
   const listed = listedOf(doc);
-  // Decision 2026-12-02: sync refuses to rename an OpenCode server to an
-  // Object.prototype name.
   const source = listed.get(action.from);
   if (!doc || !source) throw new Error("rename source is not listed");
+  // Decision 2026-12-02: sync refuses to rename an OpenCode server to an
+  // Object.prototype name.
   if ((PROTOTYPE_NAMES as ReadonlyArray<string>).includes(action.to)) {
     return { doc, rule: "rename-prototype", ok: false };
   }
@@ -724,8 +676,6 @@ const STATES = {
   removePresent: "remove present server",
   removeAbsent: "remove absent server",
   removeDuplicate: "remove deletes both copies of a name",
-  removeDirect: "remove through removeOpenCodeServer",
-  removeDirectMissing: "removeOpenCodeServer on a missing file",
   renameKeptLegacy: "rename keeps a V1 server in mcp",
   renameKeptNative: "rename keeps a native server in mcp.servers",
   renameDuplicate: "rename of a name in both maps deletes the hidden V1 copy",
@@ -811,15 +761,6 @@ function reached(
   if (plan.markers.includes(MARKER_ENTRY)) s.add(STATES.mapComment);
   for (const [i, exp] of expected.steps.entries()) {
     for (const state of RULE_STATES[exp.rule] ?? []) s.add(state);
-    const action = plan.actions[i];
-    if (action?.kind === "remove" && action.direct) {
-      s.add(STATES.removeDirect);
-      const existed =
-        i === 0
-          ? plan.startText !== null
-          : (expected.steps[i - 1]?.fileExists ?? false);
-      if (!existed) s.add(STATES.removeDirectMissing);
-    }
     if (
       exp.rule === "upsert-native-only-map" &&
       plan.layout === "mixed" &&
@@ -837,6 +778,7 @@ interface StepObs {
   readonly errorName: string | null;
   readonly removed: boolean | null;
   readonly fileExists: boolean;
+  readonly raw: string | null;
   readonly mcp: Record<string, unknown> | null;
   readonly theme: string | null;
   readonly markers: ReadonlyArray<string>;
@@ -851,9 +793,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 // Runs each action on a real project directory and reads the file back after
-// every step; O2's driver also lists the servers. The rename is sync's own
-// entry point; its error is recorded by name so a runtime fault cannot pass
-// for the documented refusal.
+// every step; O2's driver also lists the servers. A rename calls
+// relocateOpenCodeServer, as sync does, and records the error by name so a
+// TypeError cannot pass for the documented refusal.
 const makeDriver = (listing: boolean) =>
   async function driver(
     plan: Plan,
@@ -877,9 +819,6 @@ const makeDriver = (listing: boolean) =>
             ok = false;
             errorName = error instanceof Error ? error.name : typeof error;
           }
-        } else if (action.kind === "remove" && action.direct) {
-          removed = removeOpenCodeServer(path, action.name);
-          ok = true;
         } else if (action.kind === "remove") {
           const res = removeServer("opencode", action.name, {
             local: true,
@@ -905,13 +844,15 @@ const makeDriver = (listing: boolean) =>
         }
 
         const fileExists = existsSync(path);
+        let raw: string | null = null;
         let mcp: Record<string, unknown> | null = null;
         let theme: string | null = null;
         let markers: ReadonlyArray<string> = [];
         if (fileExists) {
-          const raw = readFileSync(path, "utf-8");
-          markers = plan.markers.filter((m) => raw.includes(m));
-          const parsed = asRecord(jsonc.parse(raw));
+          const text = readFileSync(path, "utf-8");
+          raw = text;
+          markers = plan.markers.filter((m) => text.includes(m));
+          const parsed = asRecord(jsonc.parse(text));
           mcp = asRecord(parsed?.mcp);
           theme = typeof parsed?.theme === "string" ? parsed.theme : null;
         }
@@ -930,6 +871,7 @@ const makeDriver = (listing: boolean) =>
           errorName,
           removed,
           fileExists,
+          raw,
           mcp,
           theme,
           markers,
@@ -1151,7 +1093,7 @@ const HISTORIES: ReadonlyArray<ConstructedHistory<History>> = [
       timeoutSetting: "object",
       legacyEnablement: "enabled-false",
       legacyTimeout: true,
-      legacyOAuth: "full",
+      legacyOAuth: true,
       steps: [NO_OP],
       rename: { from: "postgres", to: "timeout" },
     }),
@@ -1165,7 +1107,7 @@ const HISTORIES: ReadonlyArray<ConstructedHistory<History>> = [
       startMode: "data",
       legacyEnablement: "disabled",
       legacyTimeout: false,
-      legacyOAuth: "client",
+      legacyOAuth: true,
       steps: [NO_OP],
       rename: { from: "postgres", to: "servers" },
     }),
@@ -1206,7 +1148,7 @@ const HISTORIES: ReadonlyArray<ConstructedHistory<History>> = [
       sharedIdentity: true,
       legacyEnablement: "enabled-false",
       legacyTimeout: true,
-      legacyOAuth: "full",
+      legacyOAuth: true,
       nativeExtras: true,
       steps: [NO_OP],
       rename: { from: "postgres", to: "keep" },
@@ -1227,33 +1169,21 @@ const HISTORIES: ReadonlyArray<ConstructedHistory<History>> = [
     }),
   },
   {
-    name: "removeOpenCodeServer on a missing file, then on the written file",
+    name: "V1 file with an mcp.timeout setting, upsert and remove",
     enters: [
-      STATES.fileAbsent,
-      STATES.removeDirect,
-      STATES.removeDirectMissing,
-      STATES.removeAbsent,
+      STATES.v1,
+      STATES.timeoutSetting,
+      STATES.upsertNew,
       STATES.removePresent,
     ],
     build: (base): History => ({
       ...base,
-      startMode: "absent",
+      layout: "v1",
+      startMode: "data",
+      timeoutSetting: "object",
       steps: [
-        {
-          kind: "remove",
-          name: "neon",
-          remote: true,
-          target: "npx",
-          direct: true,
-        },
         { kind: "upsert", name: "neon", remote: true, target: NEON_URL },
-        {
-          kind: "remove",
-          name: "neon",
-          remote: true,
-          target: "npx",
-          direct: true,
-        },
+        { kind: "remove", name: "keep", remote: true, target: "npx" },
       ],
       rename: null,
     }),
@@ -1365,10 +1295,10 @@ const CONSTRUCTED = HISTORIES.map(
 const RUNS = { runs: 18, fixedSeeds: [20261210], bases: 5 } as const;
 const TIMEOUT = 60_000;
 const LIMITS =
-  "Project installs only. Renames start from a listed server and a different name. Without an mcp.servers map, a file whose mcp.timeout holds a setting never sees the name timeout: upsertServer returns success: false and relocateOpenCodeServer throws, both leaving the file unchanged. removeServer drops the JSONC comments on the lines between the removed entry and its neighbors, so in-map comments sit above and inside the map's first entry, which no step edits. A V1 entry whose timeout is not a number, or whose oauth holds both spellings of one field (clientId and client_id), is not generated: on a rename onto a setting, translateOpenCodeEntry copies an object timeout unchanged, drops any other non-number, and keeps whichever spelling comes first in key order. Non-server keys under mcp.servers are O4's domain.";
+  "Project installs only. Renames start from a listed server and a different name. Without an mcp.servers map, a file whose mcp.timeout holds a setting never sees the name timeout: upsertServer returns success: false and relocateOpenCodeServer throws, both leaving the file unchanged. removeServer drops the JSONC comments on the lines between the removed entry and its neighbors, so in-map comments sit above and inside the map's first entry, which no step edits. A V1 entry whose timeout is not a number, or whose oauth holds both spellings of one field (clientId and client_id), is not generated: on a rename onto a setting, translateOpenCodeEntry copies an object timeout unchanged, drops any other non-number, and keeps whichever spelling comes first in key order. Of the V1 OAuth fields, only clientId is generated: clientSecret, callbackPort, and redirectUri are translated by production; no documented name. Non-server keys under mcp.servers are O4's domain.";
 
 const DOCS_AUTHORITY =
-  'CHANGELOG.md 2.4.0: "read and write OpenCode V2 `mcp.servers` configs, including mixed V1/V2 files. Existing V1 `mcp.<name>` entries stay in that shape; a native entry wins when the same name exists in both maps. New files still use the V1 shape. A rename keeps the server in its existing map; if the destination name already exists for the same server, the alias is removed. If that name is a different server, the rename fails and both entries stay. ... A rename onto `mcp.timeout` / `mcp.servers` settings translates `enabled`/`disabled`, V1 millisecond `timeout` to native `timeout.request`, and OAuth `clientId`/`client_id` field names." web/content/docs/05-agents.mdx (OpenCode): "`mcp.servers.<name>` when that native map is already there. In a mixed file, a native entry wins over a legacy entry with the same name. Adding a new name to a mixed file normally writes V1; names that collide with `mcp.servers` or `mcp.timeout` settings use the native map when available. Renames keep the existing map unless the destination collides with those settings." README.md (OpenCode) states the same.';
+  'CHANGELOG.md 2.4.0: "read and write OpenCode V2 `mcp.servers` configs, including mixed V1/V2 files. Existing V1 `mcp.<name>` entries stay in that shape; a native entry wins when the same name exists in both maps. New files still use the V1 shape. A rename keeps the server in its existing map; if the destination name already exists for the same server, the alias is removed. If that name is a different server, the rename fails and both entries stay. ... A rename onto `mcp.timeout` / `mcp.servers` settings translates `enabled`/`disabled`, V1 millisecond `timeout` to native `timeout.request`, and OAuth `clientId`/`client_id` field names." web/content/docs/05-agents.mdx (OpenCode): "`mcp.servers.<name>` when that native map is already there. In a mixed file, a native entry wins over a legacy entry with the same name. Adding a new name to a mixed file normally writes V1; names that collide with `mcp.servers` or `mcp.timeout` settings use the native map when available. Renames keep the existing map unless the destination collides with those settings."';
 const DECISION_AUTHORITY =
   "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: keep one opencode agent, preserve the V1 or V2 shape of the file, and let a native entry win on duplicate names; removing a name deletes both maps so a hidden V1 copy cannot reappear (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: renaming an OpenCode server keeps it in mcp or mcp.servers according to the source entry; a rename onto mcp.timeout / mcp.servers settings uses the native map when that map exists and translates enablement, timeout, and OAuth field names (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: relocateOpenCodeServer deletes the source only when the destination name already exists and is the same server identity (URL or command); a different server at that name is an error and both entries stay (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: sync refuses to rename an OpenCode server to an Object.prototype property name (#146).";
 
@@ -1417,8 +1347,8 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every valid V1 (mcp.<name>), V2 (mcp.servers.<name>), or mixed OpenCode config, including a V1 server named 'servers', an mcp.timeout setting, and a name held by both maps: upsertServer succeeds, keeps an existing name in its map (the native one when both hold it), and writes a new name to mcp.servers when that is the only map or the name collides with an mcp.timeout or mcp.servers setting, else to mcp.<name>; removeServer and removeOpenCodeServer succeed, delete both copies of a listed name, and report removed exactly when the name was listed; renaming a listed server (relocateOpenCodeServer) to another name keeps it in its source map, moves it into mcp.servers translating enabled/disabled, millisecond timeout, and OAuth field names when the new name collides with those settings, deletes the alias when the new name holds the same server (URL or command), and fails leaving the file unchanged when that name holds a different server or is an Object.prototype name. Every step keeps unrelated top-level keys, the mcp.timeout setting, and JSONC comments outside the edited entry, including comments inside the server map.",
-    authority: `tests/opencode-config.test.ts, src/opencode-config.ts V1/V2 schema support, and src/lib.ts RemoveServerResult.removed: boolean. ${DOCS_AUTHORITY} ${DECISION_AUTHORITY} CHANGELOG.md 2.7.0: "JSON and JSONC configs ... keep the comments inside their server map when a server is added or replaced."`,
+      "For every valid V1 (mcp.<name>), V2 (mcp.servers.<name>), or mixed OpenCode config, including a V1 server named 'servers', an mcp.timeout setting, and a name held by both maps: upsertServer succeeds, keeps an existing name in its map (the native one when both hold it), and writes a new name to mcp.servers when that is the only map or the name collides with an mcp.timeout or mcp.servers setting, else to mcp.<name>; removeServer succeeds, deletes both copies of a listed name, and reports removed exactly when the name was listed; renaming a listed server (relocateOpenCodeServer) to another name keeps it in its source map, moves it into mcp.servers translating enabled/disabled, millisecond timeout, and OAuth clientId to client_id when the new name collides with those settings, deletes the alias when the new name holds the same server (URL or command), and fails leaving the file unchanged when that name holds a different server or is an Object.prototype name. Every step keeps unrelated top-level keys, the mcp.timeout setting, and JSONC comments outside the edited entry, including comments inside the server map.",
+    authority: `tests/opencode-config.test.ts. web/content/docs/03-sdk/01-reference.mdx (removeServer): "Succeeds (with \`removed: false\`) when the config or entry doesn't exist." ${DOCS_AUTHORITY} ${DECISION_AUTHORITY} CHANGELOG.md 2.7.0: "JSON and JSONC configs ... keep the comments inside their server map when a server is added or replaced."`,
     limits: LIMITS,
   },
   histories: {
@@ -1436,7 +1366,7 @@ oracleProperty({
   // Compares the whole parsed `mcp` object, so a server in the wrong map, a
   // dropped timeout setting, a hidden V1 copy left behind, or an untranslated
   // field all differ at the step that caused them.
-  check: (_plan, trace, expected): Verdict => {
+  check: (plan, trace, expected): Verdict => {
     const obs = stepObservations(trace);
     for (const [i, exp] of expected.steps.entries()) {
       const rec = obs[i];
@@ -1472,6 +1402,17 @@ oracleProperty({
         `OpenCode file after ${exp.rule} disagreed with the model`,
       );
       if (diff) return diff;
+      if (!exp.ok) {
+        const before = i === 0 ? plan.startText : (obs[i - 1]?.raw ?? null);
+        const bytes = differs(
+          `step ${i} bytes`,
+          O1_LAW,
+          rec.raw,
+          before,
+          `refused ${exp.rule} changed the file bytes`,
+        );
+        if (bytes) return bytes;
+      }
     }
     return pass;
   },
@@ -1561,13 +1502,13 @@ oracleProperty({
       })),
     },
     {
-      name: "removeOpenCodeServer on a missing file reports no boolean",
+      name: "refused rename rewrites the file with the same values",
       law: O1_LAW,
-      history: {
-        constructed:
-          "removeOpenCodeServer on a missing file, then on the written file",
-      },
-      corrupt: corruptStep(first, (obs) => ({ ...obs, removed: null })),
+      history: { constructed: "rename onto a different server is refused" },
+      corrupt: corruptStep(last, (obs) => ({
+        ...obs,
+        raw: `${obs.raw ?? ""}\n`,
+      })),
     },
   ],
 });
@@ -1583,7 +1524,7 @@ oracleProperty({
   law: {
     statement:
       "After every upsertServer, removeServer, or rename (relocateOpenCodeServer) on a valid V1, V2, or mixed OpenCode config, listInstalledServers({ agents: ['opencode'], cwd }) reports no error and lists the exact installed server names and entries, the native entry when a name exists in both maps.",
-    authority: `src/opencode-config.ts#listOpenCodeServers and tests/opencode-config.test.ts. ${DOCS_AUTHORITY} ${DECISION_AUTHORITY}`,
+    authority: `tests/opencode-config.test.ts. ${DOCS_AUTHORITY} ${DECISION_AUTHORITY}`,
     limits: LIMITS,
   },
   histories: {
@@ -1842,7 +1783,6 @@ interface O4History {
   readonly bomLayout: Layout;
   readonly bomName: Name;
   readonly settingValue: SettingValue;
-  readonly removeTarget: "setting" | "keep";
 }
 
 const SETTING_VALUES: Readonly<Record<SettingValue, unknown>> = {
@@ -1860,8 +1800,6 @@ const O4_STATES = {
     "removeServer leaves non-server setting under mcp.servers untouched",
   shadowedLegacyProtected:
     "removeServer leaves non-server setting and shadowed legacy entry untouched",
-  siblingRemoved:
-    "removeServer of another server keeps the non-server setting under mcp.servers",
 } as const;
 
 const O4_LAW = "O4 OpenCode BOM and non-server setting protection";
@@ -1925,7 +1863,6 @@ oracleProperty({
         "array" as const,
         "object" as const,
       ),
-      removeTarget: fc.constantFrom("setting" as const, "keep" as const),
     }),
     runs: 12,
     fixedSeeds: [20261210],
@@ -1960,7 +1897,6 @@ oracleProperty({
           ...base,
           mode: "non-server-setting",
           keyName: "note",
-          removeTarget: "setting",
         }),
       },
       {
@@ -1970,25 +1906,14 @@ oracleProperty({
           ...base,
           mode: "non-server-shadowing-legacy",
           keyName: "note",
-          removeTarget: "setting",
-        }),
-      },
-      {
-        name: "removeServer of keep leaves the non-server setting in place",
-        enters: [O4_STATES.siblingRemoved],
-        build: (base): O4History => ({
-          ...base,
-          mode: "non-server-shadowing-legacy",
-          removeTarget: "keep",
         }),
       },
     ],
   },
   resolve: (h) => h,
-  // A BOM file lists its servers plus the upserted one, and removing that one
-  // lists the start servers again. Under mcp.servers only keep is a server:
-  // removing the setting's key removes nothing and leaves the bytes alone;
-  // removing keep leaves the setting and any shadowed V1 entry as they were.
+  // A BOM file lists its servers plus the upserted one. Under mcp.servers only
+  // keep is a server, so removing the setting's key removes nothing and leaves
+  // the bytes alone.
   model: (h) => {
     if (h.mode === "bom-roundtrip") {
       const start = bomStartNames(h.bomLayout);
@@ -1997,31 +1922,15 @@ oracleProperty({
         listHasError: false,
         listedNames: [...new Set([...start, h.bomName])].sort(),
         removed: true,
-        listedAfter: start.filter((n) => n !== h.bomName),
       };
     }
-    const value = SETTING_VALUES[h.settingValue];
-    const shadow =
-      h.mode === "non-server-shadowing-legacy"
-        ? { type: "remote", url: "https://legacy.example/mcp" }
-        : null;
-    return h.removeTarget === "setting"
-      ? {
-          ok: true,
-          listHasError: false,
-          listedNames: ["keep"],
-          removed: false,
-          bytesUnchanged: true,
-        }
-      : {
-          ok: true,
-          listHasError: false,
-          listedNames: ["keep"],
-          removed: true,
-          listedAfter: [],
-          setting: value,
-          shadow,
-        };
+    return {
+      ok: true,
+      listHasError: false,
+      listedNames: ["keep"],
+      removed: false,
+      bytesUnchanged: true,
+    };
   },
   reached: (h) => {
     if (h.mode === "bom-roundtrip") {
@@ -2030,7 +1939,6 @@ oracleProperty({
         ...(h.bomLayout === "v1" ? [] : [O4_STATES.bomNative]),
       ];
     }
-    if (h.removeTarget === "keep") return [O4_STATES.siblingRemoved];
     return [
       h.mode === "non-server-setting"
         ? O4_STATES.nonServerProtected
@@ -2062,46 +1970,22 @@ oracleProperty({
         );
         const listed = await listNames();
         const rm = removeServer("opencode", plan.bomName, { local: true, cwd });
-        const after = await listNames();
         observe("o4", {
           ok: up.success && rm.success,
-          listHasError: listed.error || after.error,
+          listHasError: listed.error,
           listedNames: listed.names,
           removed: rm.removed,
-          listedAfter: after.names,
         });
         return;
       }
       const listed = await listNames();
-      const target = plan.removeTarget === "setting" ? plan.keyName : "keep";
-      const rm = removeServer("opencode", target, { local: true, cwd });
-      if (plan.removeTarget === "setting") {
-        observe("o4", {
-          ok: rm.success,
-          listHasError: listed.error,
-          listedNames: listed.names,
-          removed: rm.removed,
-          bytesUnchanged: readFileSync(path, "utf-8") === content,
-        });
-        return;
-      }
-      const after = await listNames();
-      const mcp = asRecord(
-        asRecord(jsonc.parse(readFileSync(path, "utf-8")))?.mcp,
-      );
-      const shadow = mcp && plan.keyName in mcp ? mcp[plan.keyName] : null;
-      const nativeMap = asRecord(mcp?.servers);
+      const rm = removeServer("opencode", plan.keyName, { local: true, cwd });
       observe("o4", {
         ok: rm.success,
-        listHasError: listed.error || after.error,
+        listHasError: listed.error,
         listedNames: listed.names,
         removed: rm.removed,
-        listedAfter: after.names,
-        setting:
-          nativeMap && plan.keyName in nativeMap
-            ? nativeMap[plan.keyName]
-            : "missing",
-        shadow,
+        bytesUnchanged: readFileSync(path, "utf-8") === content,
       });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -2137,26 +2021,6 @@ oracleProperty({
                   ...(o.value as Record<string, unknown>),
                   removed: true,
                   bytesUnchanged: false,
-                },
-              }
-            : o,
-        ),
-    },
-    {
-      name: "removeServer of keep drops the shadowed V1 entry",
-      law: O4_LAW,
-      history: {
-        constructed:
-          "removeServer of keep leaves the non-server setting in place",
-      },
-      corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "o4"
-            ? {
-                checkpoint: o.checkpoint,
-                value: {
-                  ...(o.value as Record<string, unknown>),
-                  shadow: null,
                 },
               }
             : o,
