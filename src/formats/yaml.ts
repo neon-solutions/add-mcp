@@ -32,26 +32,53 @@ export type YamlVersion = "1.1" | "1.2";
  */
 const PYYAML_SEXAGESIMAL_INT = /^[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+$/;
 
-function isSexagesimalIntTag(tag: Tags[number]): tag is ScalarTag {
-  return (
-    typeof tag === "object" &&
-    !tag.collection &&
-    tag.tag === "tag:yaml.org,2002:int" &&
-    tag.format === "TIME"
-  );
+/**
+ * Plain scalars PyYAML does not load as the string, where yaml's YAML 1.1
+ * schema reads a string: `=` (the value type, which PyYAML's safe loader
+ * refuses), timestamps that yaml's pattern misses (`10:00:00.`, a zone such as
+ * `-35:00`), and text with a tab, which PyYAML's scanner refuses inside a
+ * plain scalar. A new string that matches is written quoted, and reading one
+ * still gives the string.
+ */
+const PYYAML_NON_STRING: ScalarTag = {
+  tag: "!pyyaml-non-string",
+  default: true,
+  test: /^(?:=|[0-9]{4}-[0-9][0-9]?-[0-9][0-9]?(?:[Tt]|[ \t]+)[0-9][0-9]?:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9][0-9]?(?::[0-9]{2})?))?)$|\t/,
+  resolve: (source) => source,
+};
+
+function isTag(tag: Tags[number], name: string): tag is ScalarTag {
+  return typeof tag === "object" && tag.tag === name;
 }
 
+/**
+ * yaml's merge tag claims the string `<<`, which would write a new `<<` value
+ * as a bare merge key that PyYAML refuses. add-mcp renders only plain config
+ * data, so the merge tag claims no rendered value; parsing finds merge keys by
+ * the tag's test.
+ */
 function matchPyYamlTags(tags: Tags): Tags {
-  return tags.map((tag) =>
-    isSexagesimalIntTag(tag) ? { ...tag, test: PYYAML_SEXAGESIMAL_INT } : tag,
-  );
+  return [
+    ...tags.map((tag) =>
+      isTag(tag, "tag:yaml.org,2002:int") && tag.format === "TIME"
+        ? { ...tag, test: PYYAML_SEXAGESIMAL_INT }
+        : isTag(tag, "tag:yaml.org,2002:merge")
+          ? { ...tag, identify: () => false }
+          : tag,
+    ),
+    PYYAML_NON_STRING,
+  ];
 }
 
+/**
+ * `merge: true` would append yaml's own merge tag after `customTags`; the
+ * YAML 1.1 schema already has the merge type.
+ */
 function yamlOptions(
   version: YamlVersion,
 ): DocumentOptions & ParseOptions & SchemaOptions {
   return version === "1.1"
-    ? { version, merge: true, customTags: matchPyYamlTags }
+    ? { version, customTags: matchPyYamlTags }
     : { version, merge: true };
 }
 
