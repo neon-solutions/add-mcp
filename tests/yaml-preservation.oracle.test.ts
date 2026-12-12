@@ -55,12 +55,12 @@ Limits. Document-end markers (`...`), next-line empty mappings
 (`mcp_servers:\n  {}`), unquoted YAML 1.1 boolean-like keys (`on`, `yes`, `no`,
 `off`, `true`, `false`), and indented comments inside empty maps are excluded
 from Y1/Y2 inputs. Unquoted `019`, exponent floats without a dot (`1e3`),
-`-.5`, and `y`/`n` are not generated as stored scalars in YAML 1.1 files:
+`-.5`, and `y`/`n` are not generated as stored scalars: in YAML 1.1 files
 `readYamlConfig` reads them as 19, 1000, -0.5, and `true`/`false`, where PyYAML
-reads strings. They are generated as written strings. `=` is not generated as a
-written string: YAML 1.1 writes emit it unquoted, and PyYAML resolves an
-unquoted `=` to the `value` type, which its safe loader refuses. `<<` merge
-keys outside the server map are generated only in YAML 1.1 files:
+reads strings. They are generated as written strings. `=` and `<<` are not
+generated as written strings: YAML 1.1 writes emit them unquoted, and PyYAML
+resolves them to the `value` and `merge` types, which its safe loader refuses.
+`<<` merge keys outside the server map are generated only in YAML 1.1 files:
 `readYamlConfig` also merges them in Goose files, and YAML 1.2's core schema
 has no merge type. Stored timestamps are generated only as `2026-10-23` and
 `2026-10-23T10:00:00Z`.
@@ -295,15 +295,16 @@ const timestamp = (s: string) => {
  * and `N` stay strings, and a float needs a digit before its dot unless it is
  * unsigned (`.5` is a float, `-.5` a string). Base 60 needs a first digit 1-9
  * (Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: Hermes files
- * follow PyYAML's sexagesimal rule (#137)). PyYAML resolves `=` to the 1.1
- * `value` type, which its safe loader refuses.
+ * follow PyYAML's sexagesimal rule (#137)). PyYAML resolves a plain `=` to
+ * the 1.1 `value` type and a plain `<<` to the `merge` type in any position,
+ * and its safe loader refuses both as values.
  */
 const YAML_11: ReadonlyArray<Rule> = [
   [/^(?:~|null|Null|NULL|)$/, () => null],
   [/^(?:yes|Yes|YES|true|True|TRUE|on|On|ON)$/, () => true],
   [/^(?:no|No|NO|false|False|FALSE|off|Off|OFF)$/, () => false],
   [/^[-+]?0b[01_]+$/, (s) => signed(s, s.replace(/^[-+]?0b/, ""), 2)],
-  [/^[-+]?0[0-7_]+$/, (s) => signed(s, s.replace(/^[-+]?0/, ""), 8)],
+  [/^[-+]?0[0-7_]+$/, (s) => signed(s, s.replace(/^[-+]/, ""), 8)],
   [/^[-+]?(?:0|[1-9][0-9_]*)$/, (s) => signed(s, s.replace(/^[-+]/, ""), 10)],
   [/^[-+]?0x[0-9a-fA-F_]+$/, (s) => signed(s, s.replace(/^[-+]?0x/, ""), 16)],
   [/^[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+$/, base60],
@@ -320,10 +321,10 @@ const YAML_11: ReadonlyArray<Rule> = [
     timestamp,
   ],
   [
-    /^=$/,
-    () => {
+    /^(?:=|<<)$/,
+    (s) => {
       throw new Error(
-        "PyYAML's safe loader refuses an unquoted = (the YAML 1.1 value type)",
+        `PyYAML's safe loader refuses an unquoted ${s} (the YAML 1.1 ${s === "=" ? "value" : "merge"} type)`,
       );
     },
   ],
@@ -1135,9 +1136,9 @@ const replaceStep = (
 const RUNS = { runs: 20, fixedSeeds: [20261210], bases: 1 } as const;
 const TIMEOUT = 30_000;
 const LIMITS =
-  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs. Unquoted 019, exponent floats without a dot (1e3), -.5, and y/n are not generated as stored scalars in YAML 1.1 files: readYamlConfig reads them as 19, 1000, -0.5, and true/false, where PyYAML reads strings; they are generated as written strings. = is not generated as a written string: YAML 1.1 writes emit it unquoted, and PyYAML resolves an unquoted = to the value type, which its safe loader refuses. << merge keys outside the server map are generated only in YAML 1.1 files: readYamlConfig also merges them in Goose files, and YAML 1.2's core schema has no merge type. Stored timestamps are generated only as 2026-10-23 and 2026-10-23T10:00:00Z.";
+  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs. Unquoted 019, exponent floats without a dot (1e3), -.5, and y/n are not generated as stored scalars: in YAML 1.1 files readYamlConfig reads them as 19, 1000, -0.5, and true/false, where PyYAML reads strings; they are generated as written strings. = and << are not generated as written strings: YAML 1.1 writes emit them unquoted, and PyYAML resolves them to the value and merge types, which its safe loader refuses. << merge keys outside the server map are generated only in YAML 1.1 files: readYamlConfig also merges them in Goose files, and YAML 1.2's core schema has no merge type. Stored timestamps are generated only as 2026-10-23 and 2026-10-23T10:00:00Z.";
 const VERSION_AUTHORITY =
-  "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: new entries are serialized in the agent's YAML version, 1.1 for Hermes (PyYAML, whose base-60 int needs a first digit 1-9) and 1.2 for Goose, and every other byte stays as written (#137). How each version types an unquoted scalar: PyYAML's implicit resolvers (the YAML 1.1 type repository, yaml.org/type, without y/n booleans) for Hermes, and YAML 1.2.2 §10.3.2 (core schema) for Goose.";
+  "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: new entries are serialized in the agent's YAML version, 1.1 for Hermes (PyYAML, whose base-60 int needs a first digit 1-9) and 1.2 for Goose, and every other byte stays as written (#137). How each version types an unquoted scalar: PyYAML's implicit resolvers (the YAML 1.1 type repository, yaml.org/type, without y/n booleans and with dot-leading floats unsigned only) for Hermes, and YAML 1.2.2 §10.3.2 (core schema) for Goose.";
 
 const Y1 = "Y1 YAML upsert keeps unrelated data and comments";
 const Y2 = "Y2 YAML remove keeps unrelated data and comments";
@@ -1236,6 +1237,16 @@ oracleProperty({
           "YAML 1.1 writes retyped strings beside plain scalars and a merge key",
       },
       driver: driverWith((text) => text.replace('FLAG: "on"', "FLAG: =")),
+    },
+    {
+      name: "Hermes file holds an unquoted << value",
+      law: Y1,
+      difference: "merge type",
+      history: {
+        constructed:
+          "YAML 1.1 writes retyped strings beside plain scalars and a merge key",
+      },
+      driver: driverWith((text) => text.replace('FLAG: "on"', "FLAG: <<")),
     },
     {
       name: "merged map loses the anchored keys",
