@@ -28,11 +28,13 @@ puts a new name where CHANGELOG 2.4.0 and the agents docs say ("Adding a new
 name to a mixed file normally writes V1; names that collide with `mcp.servers`
 or `mcp.timeout` settings use the native map when available"), `removeServer`
 deletes both copies of a listed name and reports `removed` exactly when the
-name was listed, and a rename keeps the server in its source map, moves it into
-`mcp.servers` translating `enabled`/`disabled`, a millisecond `timeout`, and
-OAuth `clientId` to `client_id` when the new name lands on a setting slot, deletes the alias when the new name holds the same server, and
-fails leaving the file unchanged when it holds a different server or is an
-`Object.prototype` name. Every write keeps `theme`, the `mcp.timeout` setting,
+name was listed, and a rename keeps the server and its other fields in its
+source map, moves it into `mcp.servers` translating `enabled`/`disabled`, a
+millisecond `timeout`, and OAuth `clientId` to `client_id` when the new name
+lands on a setting slot, deletes the alias when the new name holds the same
+server, and fails leaving the file unchanged when it holds a different server,
+is an `Object.prototype` name, or is `timeout` beside a setting in a file
+without `mcp.servers`. Every write keeps `theme`, the `mcp.timeout` setting,
 and JSONC comments outside the edited entry, including those inside the server
 map. O2: after every step, `listInstalledServers` lists exactly the listed
 servers, the native entry for a name in both maps. O3: invalid JSONC is refused
@@ -44,12 +46,19 @@ native, timeout setting) and predicts the whole parsed `mcp` object, the
 surviving comment markers, and the listing; the driver reads the file back with
 `jsonc-parser` after every step. Constructed histories start from mixed files,
 duplicate names, `mcp.timeout` settings, V1 entries carrying `enabled`,
-`disabled`, a millisecond `timeout`, and OAuth `clientId`, and the untyped
-entries `tests/opencode-config.test.ts` accepts as servers (only a `url`, a
-`command` string or array, or only `enabled`/`disabled`). A refused rename is
-checked on the file's raw bytes.
+`disabled`, a millisecond `timeout`, and OAuth `clientId` beside `scope`, and
+the untyped entries `tests/opencode-config.test.ts` accepts as servers (only a
+`url`, a `command` string or array, or only `enabled`/`disabled`). A refused
+rename is checked on the file's raw bytes.
 
-What each law leaves out is in its `limits` option.
+Limits. Only project installs and renames between two different names of a
+listed server are generated, and no step edits the entry next to an in-map
+comment, since `removeServer` drops the comments around a removed entry. No
+history upserts `timeout` beside a V1 timeout setting, and no V1 entry carries a
+non-number `timeout`, both spellings of an OAuth field, or the OAuth fields no
+document names. O4 leaves out upserts onto non-server keys under `mcp.servers`
+and boolean `enabled`/`disabled` siblings there; each law's `limits` has the
+detail.
 */
 
 import "./home-sandbox.mjs";
@@ -238,7 +247,9 @@ function legacyEntry(url: string, h: History): OpenCodeEntry {
   if (h.legacyEnablement === "enabled-false") entry.enabled = false;
   if (h.legacyEnablement === "disabled") entry.disabled = true;
   if (h.legacyTimeout) entry.timeout = 15_000;
-  if (h.legacyOAuth) entry.oauth = { clientId: "configured-client" };
+  if (h.legacyOAuth) {
+    entry.oauth = { clientId: "configured-client", scope: "mcp:read" };
+  }
   return entry;
 }
 
@@ -283,13 +294,6 @@ function entryMembers(entries: ReadonlyArray<NamedEntry>): Array<string> {
   return entries.map(([name, entry]) => member(name, json(entry)));
 }
 
-function touchesTimeout(h: History): boolean {
-  return (
-    h.steps.some((s) => s.kind === "upsert" && s.name === "timeout") ||
-    h.rename?.to === "timeout"
-  );
-}
-
 // A rename is legal only from a server listed after the steps, onto another
 // name. Upserts in the domain always succeed and removes take a name out.
 function legalActions(
@@ -324,10 +328,13 @@ function resolve(h: History): Plan {
   }
 
   const comments = h.filename === "opencode.jsonc" && h.includeComment;
-  // Without a native map, the name `timeout` beside a timeout setting is
-  // outside the domain (see Limits), so such a history keeps no setting.
+  // Without a native map, an upsert of the name timeout beside a timeout
+  // setting is outside the domain (see limits), so such a history keeps none.
   const setting =
-    h.layout === "v1" && touchesTimeout(h) ? "none" : h.timeoutSetting;
+    h.layout === "v1" &&
+    h.steps.some((s) => s.kind === "upsert" && s.name === "timeout")
+      ? "none"
+      : h.timeoutSetting;
   const timeout: unknown =
     setting === "number"
       ? 5_000
@@ -447,6 +454,12 @@ function landsOnSetting(doc: Doc, name: string): boolean {
     doc.native !== null &&
     (name === "servers" || (name === "timeout" && doc.timeout !== null))
   );
+}
+
+// Decision 2026-09-07: a rename onto those settings without a native map
+// fails with instructions to rename the server or move the setting.
+function refusesSetting(doc: Doc, name: string): boolean {
+  return doc.native === null && name === "timeout" && doc.timeout !== null;
 }
 
 // OpenCode V2 enables a server when `disabled` is omitted, so only V1 writes
@@ -595,6 +608,9 @@ function applyRename(
     }
     return { doc, rule: "rename-different-server", ok: false };
   }
+  if (refusesSetting(doc, action.to)) {
+    return { doc, rule: "rename-refused-setting", ok: false };
+  }
   // Decision 2026-09-07: a rename keeps the server in its source map unless
   // the new name lands on a setting slot.
   const sourceMap = doc.native?.has(action.from) ? "native" : "legacy";
@@ -689,6 +705,8 @@ const STATES = {
   renameSameCommand: "rename onto the same local command deletes the alias",
   renameDifferentServer: "rename onto a different server is refused",
   renamePrototype: "rename to an Object.prototype name is refused",
+  renameRefusedSetting:
+    "rename onto timeout beside a V1 timeout setting is refused",
 } as const;
 const ALL_STATES: ReadonlyArray<string> = Object.values(STATES);
 const UNTYPED_STATES: Readonly<Record<Untyped, string>> = {
@@ -731,6 +749,7 @@ const RULE_STATES: Readonly<Record<string, ReadonlyArray<string>>> = {
   "rename-same-command": [STATES.renameSameServer, STATES.renameSameCommand],
   "rename-different-server": [STATES.renameDifferentServer],
   "rename-prototype": [STATES.renamePrototype],
+  "rename-refused-setting": [STATES.renameRefusedSetting],
 };
 
 function reached(
@@ -1189,6 +1208,18 @@ const HISTORIES: ReadonlyArray<ConstructedHistory<History>> = [
     }),
   },
   {
+    name: "V1 timeout setting refuses a rename onto timeout",
+    enters: [STATES.renameRefusedSetting],
+    build: (base): History => ({
+      ...base,
+      layout: "v1",
+      startMode: "data",
+      timeoutSetting: "object",
+      steps: [NO_OP],
+      rename: { from: "keep", to: "timeout" },
+    }),
+  },
+  {
     name: "untyped url entry renamed onto the same url",
     enters: [STATES.untypedUrl, STATES.renameSameServer],
     build: (base): History => ({
@@ -1295,12 +1326,12 @@ const CONSTRUCTED = HISTORIES.map(
 const RUNS = { runs: 18, fixedSeeds: [20261210], bases: 5 } as const;
 const TIMEOUT = 60_000;
 const LIMITS =
-  "Project installs only. Renames start from a listed server and a different name. Without an mcp.servers map, a file whose mcp.timeout holds a setting never sees the name timeout: upsertServer returns success: false and relocateOpenCodeServer throws, both leaving the file unchanged. removeServer drops the JSONC comments on the lines between the removed entry and its neighbors, so in-map comments sit above and inside the map's first entry, which no step edits. A V1 entry whose timeout is not a number, or whose oauth holds both spellings of one field (clientId and client_id), is not generated: on a rename onto a setting, translateOpenCodeEntry copies an object timeout unchanged, drops any other non-number, and keeps whichever spelling comes first in key order. Of the V1 OAuth fields, only clientId is generated: clientSecret, callbackPort, and redirectUri are translated by production; no documented name. Non-server keys under mcp.servers are O4's domain.";
+  "Project installs only. Renames start from a listed server and a different name. Without an mcp.servers map, a file whose mcp.timeout holds a setting never sees an upsert of the name timeout: upsertServer returns success: false and leaves the file unchanged, which no document states. removeServer drops the JSONC comments on the lines between the removed entry and its neighbors, so in-map comments sit above and inside the map's first entry, which no step edits. A V1 entry whose timeout is not a number, or whose oauth holds both clientId and client_id, is not generated: on a rename onto a setting, translateOpenCodeEntry copies an object timeout unchanged, drops any other non-number, and keeps whichever spelling comes first in key order. Production also translates the V1 OAuth fields clientSecret, callbackPort, and redirectUri on such a rename, but no document names that translation, so a V1 oauth holds only clientId and scope. Non-server keys under mcp.servers are O4's domain.";
 
 const DOCS_AUTHORITY =
   'CHANGELOG.md 2.4.0: "read and write OpenCode V2 `mcp.servers` configs, including mixed V1/V2 files. Existing V1 `mcp.<name>` entries stay in that shape; a native entry wins when the same name exists in both maps. New files still use the V1 shape. A rename keeps the server in its existing map; if the destination name already exists for the same server, the alias is removed. If that name is a different server, the rename fails and both entries stay. ... A rename onto `mcp.timeout` / `mcp.servers` settings translates `enabled`/`disabled`, V1 millisecond `timeout` to native `timeout.request`, and OAuth `clientId`/`client_id` field names." web/content/docs/05-agents.mdx (OpenCode): "`mcp.servers.<name>` when that native map is already there. In a mixed file, a native entry wins over a legacy entry with the same name. Adding a new name to a mixed file normally writes V1; names that collide with `mcp.servers` or `mcp.timeout` settings use the native map when available. Renames keep the existing map unless the destination collides with those settings."';
 const DECISION_AUTHORITY =
-  "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: keep one opencode agent, preserve the V1 or V2 shape of the file, and let a native entry win on duplicate names; removing a name deletes both maps so a hidden V1 copy cannot reappear (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: renaming an OpenCode server keeps it in mcp or mcp.servers according to the source entry; a rename onto mcp.timeout / mcp.servers settings uses the native map when that map exists and translates enablement, timeout, and OAuth field names (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: relocateOpenCodeServer deletes the source only when the destination name already exists and is the same server identity (URL or command); a different server at that name is an error and both entries stay (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: sync refuses to rename an OpenCode server to an Object.prototype property name (#146).";
+  "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: keep one opencode agent, preserve the V1 or V2 shape of the file, and let a native entry win on duplicate names; removing a name deletes both maps so a hidden V1 copy cannot reappear (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: renaming an OpenCode server keeps it in mcp or mcp.servers according to the source entry; a rename onto mcp.timeout / mcp.servers settings uses the native map when that map exists and translates enablement, timeout, and OAuth field names (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: relocateOpenCodeServer deletes the source only when the destination name already exists and is the same server identity (URL or command); a different server at that name is an error and both entries stay (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-12-02: sync refuses to rename an OpenCode server to an Object.prototype property name (#146). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: Sync renames preserve the entry's map and settings (#113). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-09-07: a rename that collides with mcp.timeout or mcp.servers settings uses an existing native map; without that map, the operation fails with instructions to rename the server or move the setting (#113).";
 
 const O1_LAW = "O1 OpenCode layout preservation";
 
@@ -1347,7 +1378,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every valid V1 (mcp.<name>), V2 (mcp.servers.<name>), or mixed OpenCode config, including a V1 server named 'servers', an mcp.timeout setting, and a name held by both maps: upsertServer succeeds, keeps an existing name in its map (the native one when both hold it), and writes a new name to mcp.servers when that is the only map or the name collides with an mcp.timeout or mcp.servers setting, else to mcp.<name>; removeServer succeeds, deletes both copies of a listed name, and reports removed exactly when the name was listed; renaming a listed server (relocateOpenCodeServer) to another name keeps it in its source map, moves it into mcp.servers translating enabled/disabled, millisecond timeout, and OAuth clientId to client_id when the new name collides with those settings, deletes the alias when the new name holds the same server (URL or command), and fails leaving the file unchanged when that name holds a different server or is an Object.prototype name. Every step keeps unrelated top-level keys, the mcp.timeout setting, and JSONC comments outside the edited entry, including comments inside the server map.",
+      "For every valid V1 (mcp.<name>), V2 (mcp.servers.<name>), or mixed OpenCode config, including a V1 server named 'servers', an mcp.timeout setting, and a name held by both maps: upsertServer succeeds, keeps an existing name in its map (the native one when both hold it), and writes a new name to mcp.servers when that is the only map or the name collides with an mcp.timeout or mcp.servers setting, else to mcp.<name>; removeServer succeeds, deletes both copies of a listed name, and reports removed exactly when the name was listed; renaming a listed server (relocateOpenCodeServer) to another name keeps it in its source map, moves it into mcp.servers translating enabled/disabled, millisecond timeout, and OAuth clientId to client_id when the new name collides with those settings, deletes the alias when the new name holds the same server (URL or command), and fails leaving the file unchanged when that name holds a different server, is an Object.prototype name, or is timeout beside an mcp.timeout setting in a file without mcp.servers. A rename keeps every other field of the entry, such as oauth.scope. Every step keeps unrelated top-level keys, the mcp.timeout setting, and JSONC comments outside the edited entry, including comments inside the server map.",
     authority: `tests/opencode-config.test.ts. web/content/docs/03-sdk/01-reference.mdx (removeServer): "Succeeds (with \`removed: false\`) when the config or entry doesn't exist." ${DOCS_AUTHORITY} ${DECISION_AUTHORITY} CHANGELOG.md 2.7.0: "JSON and JSONC configs ... keep the comments inside their server map when a server is added or replaced."`,
     limits: LIMITS,
   },
@@ -1495,6 +1526,18 @@ oracleProperty({
       name: "rename onto a different server reported success",
       law: O1_LAW,
       history: { constructed: "rename onto a different server is refused" },
+      corrupt: corruptStep(last, (obs) => ({
+        ...obs,
+        ok: true,
+        errorName: null,
+      })),
+    },
+    {
+      name: "rename onto a V1 timeout setting reported success",
+      law: O1_LAW,
+      history: {
+        constructed: "V1 timeout setting refuses a rename onto timeout",
+      },
       corrupt: corruptStep(last, (obs) => ({
         ...obs,
         ok: true,
