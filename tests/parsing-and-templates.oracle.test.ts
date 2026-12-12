@@ -17,12 +17,13 @@ Laws:
   `<your-variable-value-here>` for required/positional gaps, omit unset optional
   named args non-interactively, and return `cancelled: true` on symbol cancel.
 - P4, `toEntry` keeps a registry entry, with its npm package, exactly when it
-  has a remote or an npm package, and null without a name, description, or
-  version; `resolveServerName` names it by its lowercased title, or else by its id without a leading `com.` and
+  has a remote or an npm package, and returns null for a null item or one
+  without a server, name, description, or version; `resolveServerName` names
+  it by its lowercased title, or else by its id without a leading `com.` and
   without any `mcp` (`com.intercom/mcp` → `intercom`, `commcp.foo/bar` →
-  `com-foo-bar`); `resolveTemplateUrl` fills
-  only non-empty own keys. Checked on generated entries and on every entry of
-  the bundled `registry.json`, with and without its title.
+  `com-foo-bar`); `resolveTemplateUrl` fills only non-empty own keys. Checked
+  on generated entries and on every entry of the bundled `registry.json`, with
+  and without its title.
 - P5, `schema.ts` helpers (`isPrototypeMemberName`, `isBearerTokenEnvName`) and
   `config.ts` (`saveSelectedAgents`, `getLastSelectedAgents`,
   `saveFindRegistries`, `getFindRegistries`) round-trip cleanly under an
@@ -1128,7 +1129,11 @@ oracleProperty({
 // words keeps all of them (`com.mcp` → `com-mcp`), and that an id with no
 // letters or digits installs as `server`. toEntry returns a
 // RegistryServerEntry, whose type requires a name, description, and version,
-// so an item without a server, or a server without one of them, gives null.
+// so a null item, an item without a server, or a server without one of them
+// gives null. searchRegistry passes every element of a registry's unvalidated
+// `servers` array to toEntry and drops that registry's results when it
+// throws, so the check fails on a throw even where a limit leaves the result
+// open.
 //
 // The model reads the id as its alphanumeric runs: the leading `com` run is
 // dropped when the id starts with `com.`, `mcp` is removed from every run,
@@ -1156,6 +1161,7 @@ type FindTarget =
   | "none";
 
 const ABSENT_FIELDS = [
+  "null-item",
   "no-server",
   "no-name",
   "no-description",
@@ -1201,7 +1207,7 @@ const P4_STATES = {
   ociOnly: "oci-only entry returns null",
   pypiOnly: "pypi-only entry returns null",
   absentField:
-    "item without a server, or entry without a name, description, or version, returns null",
+    "null item, item without a server, or entry without a name, description, or version returns null",
   emptyField:
     "entry with an empty name, description, or version returns (result under a limit)",
   registryChecked: "every bundled registry.json entry checked",
@@ -1373,6 +1379,7 @@ function findServer(h: FindHistory): LooseServer {
   };
   const fields: Record<FindFields, Partial<typeof required>> = {
     complete: required,
+    "null-item": required,
     "no-server": required,
     "no-name": { ...required, name: undefined },
     "empty-name": { ...required, name: "" },
@@ -1418,11 +1425,21 @@ function nameInput(server: LooseServer, title: string | undefined) {
     : undefined;
 }
 
+// A registry response is parsed JSON, so its `servers` array can hold null
+// even though RegistryServerListItem does not admit it.
 function findItem(h: FindHistory): RegistryServerListItem {
+  if (h.fields === "null-item") {
+    const { servers }: { servers: Array<RegistryServerListItem> } =
+      JSON.parse('{"servers":[null]}');
+    const [item] = servers;
+    if (item === undefined) throw new Error("expected one parsed item");
+    return item;
+  }
   return h.fields === "no-server" ? {} : { server: findServer(h) };
 }
 
 function findNameInput(h: FindHistory) {
+  if (h.fields === "null-item") return undefined;
   const { server } = findItem(h);
   return server === undefined ? undefined : nameInput(server, h.title);
 }
@@ -1536,7 +1553,9 @@ function reachedFind(
       : []),
     ...(complete && h.target === "oci" ? [P4_STATES.ociOnly] : []),
     ...(complete && h.target === "pypi" ? [P4_STATES.pypiOnly] : []),
-    ...(h.fields.startsWith("no-") ? [P4_STATES.absentField] : []),
+    ...(h.fields === "null-item" || h.fields.startsWith("no-")
+      ? [P4_STATES.absentField]
+      : []),
     ...(entry.kind === "open" ? [entry.limit] : []),
     ...(name?.kind === "open" ? [name.limit] : []),
   ];
@@ -1551,9 +1570,9 @@ oracleProperty({
   ],
   law: {
     statement:
-      "toEntry returns null for a registry item without a server or with a server lacking a name, description, or version, returns without throwing for one where any of them is empty, and for every entry with all three non-empty returns the entry with its npm package when it has a remote or an npm package, and null when it has neither, so an oci-only or pypi-only entry gives null; resolveServerName returns the lowercased title when the entry has a non-blank title without leading or trailing whitespace, and for an untitled entry lowercases the registry id, drops a leading 'com.', removes every 'mcp' substring, and joins the remaining alphanumeric runs with '-', falling back to all of the id's alphanumeric runs and then to 'server'; resolveTemplateUrl substitutes only non-empty own keys of values, so unset Object.prototype names and empty values stay placeholders. This holds for generated entries and for every entry of the bundled registry.json, with and without its title.",
+      "toEntry returns null for a registry item that is null, has no server, or has a server lacking a name, description, or version, returns without throwing for one where any of them is empty, and for every entry with all three non-empty returns the entry with its npm package when it has a remote or an npm package, and null when it has neither, so an oci-only or pypi-only entry gives null; resolveServerName returns the lowercased title when the entry has a non-blank title without leading or trailing whitespace, and for an untitled entry lowercases the registry id, drops a leading 'com.', removes every 'mcp' substring, and joins the remaining alphanumeric runs with '-', falling back to all of the id's alphanumeric runs and then to 'server'; resolveTemplateUrl substitutes only non-empty own keys of values, so unset Object.prototype names and empty values stay placeholders. This holds for generated entries and for every entry of the bundled registry.json, with and without its title.",
     authority:
-      "tests/find.test.ts ('searchRegistry filters out non-installable entries (no npm package and no remotes)', 'resolveServerName uses lowercased title when present', 'resolveServerName removes com and mcp from fallback name', 'resolveServerName strips only a leading com. prefix', whose cases include `commcp.foo/bar` → `com-foo-bar`, 'resolveServerName returns 'server' as ultimate fallback', 'resolveTemplateUrl leaves Object.prototype names and empty values as placeholders'); CHANGELOG.md 2.8.0 ('Only a leading `com.` is now removed, so `com.intercom/mcp` installs as `intercom` ... and `io.github.commerce/tool` as `io-github-commerce-tool`'; '`find` no longer fills remote URL placeholders such as `{constructor}` or `{toString}` with JavaScript built-ins'); README.md and web/content/docs/02-cli/02-find.mdx ('-n, --name' defaults to the selected catalog entry name); src/find.ts, where toEntry returns RegistryServerEntry | null and the exported RegistryServerEntry type requires name, description, and version as strings, and searchRegistry drops a whole registry's results when toEntry throws on one of its entries.",
+      "tests/find.test.ts ('searchRegistry filters out non-installable entries (no npm package and no remotes)', 'resolveServerName uses lowercased title when present', 'resolveServerName removes com and mcp from fallback name', 'resolveServerName strips only a leading com. prefix', whose cases include `commcp.foo/bar` → `com-foo-bar`, 'resolveServerName returns 'server' as ultimate fallback', 'resolveTemplateUrl leaves Object.prototype names and empty values as placeholders'); CHANGELOG.md 2.8.0 ('Only a leading `com.` is now removed, so `com.intercom/mcp` installs as `intercom` ... and `io.github.commerce/tool` as `io-github-commerce-tool`'; '`find` no longer fills remote URL placeholders such as `{constructor}` or `{toString}` with JavaScript built-ins'); README.md and web/content/docs/02-cli/02-find.mdx ('-n, --name' defaults to the selected catalog entry name); src/find.ts, where toEntry returns RegistryServerEntry | null and the exported RegistryServerEntry type requires name, description, and version as strings.",
     limits:
       "Entries from user-configured registries are not validated, and no test, doc, or CHANGELOG entry says whether toEntry should return null or an entry when the name, description, or version is an empty string: the code returns null, and the check owes only that toEntry returns (resolveServerName is still checked on such entries). Nor does any of them say how a blank or padded title names the server: the code trims it and falls back to the id when nothing is left, and the check owes only that resolveServerName returns.",
   },
@@ -1805,7 +1824,7 @@ oracleProperty({
   // The generated entry, its name, and its URL come from the history alone;
   // the registry rows come from each bundled entry's own fields.
   model: (h) => {
-    const { server } = findItem(h);
+    const server = h.fields === "null-item" ? undefined : findItem(h).server;
     const input = findNameInput(h);
     return {
       entry:
