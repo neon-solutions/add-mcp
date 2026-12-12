@@ -8,6 +8,7 @@ import {
   isScalar,
   LineCounter,
   parseDocument,
+  Schema,
   type DocumentOptions,
   type Pair,
   type ParseOptions,
@@ -52,34 +53,75 @@ function isTag(tag: Tags[number], name: string): tag is ScalarTag {
 }
 
 /**
- * yaml's merge tag claims the string `<<`, which would write a new `<<` value
- * as a bare merge key that PyYAML refuses. add-mcp renders only plain config
- * data, so the merge tag claims no rendered value; parsing finds merge keys by
- * the tag's test.
+ * Characters yaml writes raw, even inside double quotes. PyYAML's reader
+ * refuses DEL, the C1 controls, U+FFFE, and U+FFFF anywhere in a file, and
+ * reads U+0085, U+2028, and U+2029 as line breaks; YAML 1.2 does not allow
+ * the non-printable ones raw either.
  */
+const RAW_IN_YAML_OUTPUT = /[\x7f-\x9f\u2028\u2029\ufffe\uffff]/g;
+
+/** A string holding one of those characters is written as a JSON string with `\u` escapes, which both YAML versions read back. */
+function escapeRawCharacters(tags: Tags): Tags {
+  return tags.map((tag) => {
+    if (!isTag(tag, "tag:yaml.org,2002:str") || !tag.stringify) return tag;
+    const { stringify } = tag;
+    return {
+      ...tag,
+      stringify(item, ...rest) {
+        const json = JSON.stringify(item.value);
+        const escaped = json.replace(
+          RAW_IN_YAML_OUTPUT,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        );
+        return escaped === json ? stringify(item, ...rest) : escaped;
+      },
+    };
+  });
+}
+
+/**
+ * yaml's merge tag claims the string `<<`, which would write a new `<<` value
+ * or key as a bare merge key, which PyYAML refuses and readYamlConfig refuses
+ * in Goose files. add-mcp renders only plain config data, so the merge tag
+ * claims no rendered value; parsing finds merge keys by the tag's test.
+ */
+function mergeKeysOnly(tags: Tags): Tags {
+  return tags.map((tag) =>
+    isTag(tag, "tag:yaml.org,2002:merge")
+      ? { ...tag, identify: () => false }
+      : tag,
+  );
+}
+
 function matchPyYamlTags(tags: Tags): Tags {
   return [
-    ...tags.map((tag) =>
+    ...mergeKeysOnly(escapeRawCharacters(tags)).map((tag) =>
       isTag(tag, "tag:yaml.org,2002:int") && tag.format === "TIME"
         ? { ...tag, test: PYYAML_SEXAGESIMAL_INT }
-        : isTag(tag, "tag:yaml.org,2002:merge")
-          ? { ...tag, identify: () => false }
-          : tag,
+        : tag,
     ),
     PYYAML_NON_STRING,
   ];
 }
 
 /**
- * `merge: true` would append yaml's own merge tag after `customTags`; the
- * YAML 1.1 schema already has the merge type.
+ * `merge: true` would append yaml's own merge tag after `customTags`, so the
+ * YAML 1.2 tags add it themselves; the YAML 1.1 schema already has it.
  */
+const YAML_MERGE_TAG = new Schema({ merge: true }).tags.filter((tag) =>
+  isTag(tag, "tag:yaml.org,2002:merge"),
+);
+
 function yamlOptions(
   version: YamlVersion,
 ): DocumentOptions & ParseOptions & SchemaOptions {
   return version === "1.1"
     ? { version, customTags: matchPyYamlTags }
-    : { version, merge: true };
+    : {
+        version,
+        customTags: (tags) =>
+          mergeKeysOnly(escapeRawCharacters([...tags, ...YAML_MERGE_TAG])),
+      };
 }
 
 /**

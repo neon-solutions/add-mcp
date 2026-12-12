@@ -9,7 +9,7 @@
 - OpenCode `remove` no longer deletes a setting under `mcp.servers` that is not a server (for example `"note": "hello"`). `list` never showed it, and `remove` reported it as removed.
 - fix `upsertServer`, `installServer`, and `add-mcp sync` writing remote servers into Claude Desktop's `claude_desktop_config.json`, which only takes stdio servers. Installs to an agent that doesn't support the server's transport now fail without touching the file, and `sync` lists those targets as skipped.
 - `add-mcp <url> -y` skips agents that don't support the server's transport when it picks the agents itself, as `--all` does, instead of exiting 1. `-a claude-desktop` with a URL still fails.
-- fix Hermes configs that a server value of `=` or `<<`, or a value holding a tab, made unloadable: add-mcp wrote them unquoted, and Hermes failed to read `~/.hermes/config.yaml` at all. They are now quoted, as are timestamp-like values such as `2026-10-23T10:00:00.` and `2026-10-23T10:00:00-35:00`, which Hermes read as dates or refused.
+- fix Hermes installs that wrote a header, env, or argument value of `=` or `<<`, or one holding a tab, unquoted, so Hermes could not load `$HERMES_HOME/config.yaml`; timestamp-like values such as `2026-10-23T10:00:00.` are now quoted too. Values and header or env names holding U+2028, U+2029, U+0085, U+FFFE, U+FFFF, DEL, or a C1 control character are now written as `\u` escapes, in Goose configs as well; written raw, Hermes refused the file or read a line break. A Goose install with a header or env name of `<<` no longer fails with `Invalid YAML`.
 
 ## [2.8.0] - 2026-12-11
 

@@ -47,13 +47,17 @@ The model types each unquoted scalar with the rules of the agent's YAML
 version (`typePlain`) and expects every string the steps write to read back as
 itself. The driver reads each written file as the agent would: yaml parses the
 structure only, under its failsafe schema, and `typePlain` types every plain
-scalar; a scalar PyYAML refuses fails the whole read, as it fails Hermes. It
-also observes `readYamlConfig`, the reader that add-mcp's list and sync use.
-The histories put unquoted version-divergent scalars beside the server map,
-inside stored server entries, and in a YAML 1.1 `<<` merge outside the server
-map. The steps write strings such as `on`, `0o17`, `1:20`, `=`, `<<`, `.inf`,
-and `a<tab>b`, and every timestamp shape PyYAML's resolver accepts, including
-an empty fraction (`10:00:00.`) and a zone of 24 hours or more (`-35:00`).
+scalar and key; a scalar PyYAML refuses fails the whole read, as it fails
+Hermes, and so does a raw character the agent's reader refuses or, in YAML
+1.1, reads as a line break (U+0085, U+2028, U+2029). It also observes
+`readYamlConfig`, the reader that add-mcp's list and sync use. The histories
+put unquoted version-divergent scalars beside the server map, inside stored
+server entries, and in a YAML 1.1 `<<` merge outside the server map. The steps
+write strings such as `on`, `0o17`, `1:20`, `=`, `<<`, `.inf`, `a<tab>b`, and
+`a<U+2028>b` as `env` or `headers` values, every timestamp shape PyYAML's
+resolver accepts, including an empty fraction (`10:00:00.`) and a zone of 24
+hours or more (`-35:00`), and header and env names such as `=`, `<<`, `on`,
+and `2026-10-23`.
 
 Limits. Document-end markers (`...`), next-line empty mappings
 (`mcp_servers:\n  {}`), unquoted YAML 1.1 boolean-like keys (`on`, `yes`, `no`,
@@ -61,19 +65,16 @@ Limits. Document-end markers (`...`), next-line empty mappings
 from Y1/Y2 inputs. Unquoted `019`, exponent floats without a dot (`1e3`),
 `-.5`, and `y`/`n` are not generated as stored scalars: in YAML 1.1 files
 `readYamlConfig` reads them as 19, 1000, -0.5, and `true`/`false`, where PyYAML
-reads strings. They are generated as written strings. Written strings holding
-U+0085, U+2028, U+2029, or a character PyYAML's reader refuses (such as
-U+FFFE) are not generated: `render` writes them unescaped, and PyYAML reads
-another string or refuses the file. Written keys are only server names and
-fixed field names. `<<` merge keys outside the server map are generated only in YAML 1.1 files:
-`readYamlConfig` also merges them in Goose files, and YAML 1.2's core schema
-has no merge type. Stored timestamps are generated only as `2026-10-23` and
+reads strings. They are generated as written strings. `<<` merge keys outside
+the server map are generated only in YAML 1.1 files: `readYamlConfig` also
+merges them in Goose files, and YAML 1.2's core schema has no merge type.
+Stored timestamps are generated only as `2026-10-23` and
 `2026-10-23T10:00:00Z`.
 */
 
 import "./home-sandbox.mjs";
 import fc from "fast-check";
-import { parseDocument, visit } from "yaml";
+import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import {
   existsSync,
   mkdtempSync,
@@ -124,8 +125,10 @@ interface Step {
   readonly kind: "upsert" | "remove";
   readonly name: string;
   readonly url: string;
-  /** The string an upsert writes as `env.FLAG`. */
+  /** The string an upsert writes under `field` (`env` when absent) as `key` (`FLAG` when absent). */
   readonly flag: string | null;
+  readonly field?: "env" | "headers";
+  readonly key?: string;
 }
 
 interface History {
@@ -243,10 +246,34 @@ const WRITTEN_STRINGS = [
   "=",
   "<<",
   "a\tb",
+  "a\u2028b",
+  "a\u2029b",
+  "a\u0085b",
+  "a\ufffeb",
+  "a\uffffb",
+  "a\u007fb",
+  "a\u009fb",
 ] as const;
 
-const TIMESTAMP_SHAPE =
-  /^(\d{4}-\d\d?-\d\d?)([Tt]|[ \t]+)(\d\d?:\d\d:\d\d)(\.\d*)?([ \t]*(?:Z|[-+]\d\d?(?::\d\d)?))?$/;
+/** Header and env names the steps write as keys; the agent must read each one back as itself. */
+const WRITTEN_KEYS = [
+  "X-Api-Key",
+  "=",
+  "<<",
+  "on",
+  "1:20",
+  "2026-10-23",
+  "2026-10-23T10:00:00.",
+  "a\tb",
+  "a\u2028b",
+  "a\ufffeb",
+] as const;
+
+const product = (parts: ReadonlyArray<ReadonlyArray<string>>) =>
+  parts.reduce<ReadonlyArray<string>>(
+    (heads, options) => heads.flatMap((h) => options.map((o) => h + o)),
+    [""],
+  );
 
 /**
  * Written timestamps in every part PyYAML's timestamp resolver varies: one- or
@@ -254,36 +281,29 @@ const TIMESTAMP_SHAPE =
  * fraction that may be empty, and an optional zone, which may be blank-led
  * and may be 24 hours or more.
  */
-const writtenTimestamp = fc
-  .tuple(
-    fc.constantFrom<string>("2026-10-23", "2026-1-2"),
-    fc.constantFrom<string>("T", "t", " ", "  ", "\t"),
-    fc.constantFrom<string>("10:00:00", "1:02:03"),
-    fc.constantFrom<string>("", ".", ".5", ".1234567"),
-    fc.constantFrom<string>(
-      "",
-      "Z",
-      " Z",
-      "+5",
-      "-05:30",
-      " +09",
-      "+24",
-      "-35:00",
-    ),
-  )
-  .map(
-    (parts) => parts.join(""),
-    (value) => {
-      const m = typeof value === "string" ? TIMESTAMP_SHAPE.exec(value) : null;
-      if (!m) throw new Error(`not a written timestamp: ${String(value)}`);
-      return [m[1]!, m[2]!, m[3]!, m[4] ?? "", m[5] ?? ""] as const;
-    },
-  );
+const WRITTEN_TIMESTAMPS = product([
+  ["2026-10-23", "2026-1-2"],
+  ["T", "t", " ", "  ", "\t"],
+  ["10:00:00", "1:02:03"],
+  ["", ".", ".5", ".1234567"],
+  ["", "Z", " Z", "+5", "-05:30", " +09", "+24", "-35:00"],
+]);
 
 const writtenString = fc.oneof(
   { weight: 3, arbitrary: fc.constantFrom(...WRITTEN_STRINGS) },
-  { weight: 1, arbitrary: writtenTimestamp },
+  { weight: 1, arbitrary: fc.constantFrom(...WRITTEN_TIMESTAMPS) },
 );
+
+/** Characters yaml writes raw unless add-mcp escapes them. */
+const RAW_IN_YAML_OUTPUT = /[\x7f-\x9f\u2028\u2029\ufffe\uffff]/;
+
+const writtenEntry = (step: Step) =>
+  step.flag === null
+    ? { url: step.url }
+    : {
+        url: step.url,
+        [step.field ?? "env"]: { [step.key ?? "FLAG"]: step.flag },
+      };
 
 const marker = (n: number) => `oracle-yaml-comment-${n}`;
 
@@ -319,10 +339,11 @@ const TIMESTAMP_FIELDS =
   /^(\d{4})-(\d\d?)-(\d\d?)(?:(?:[Tt]|[ \t]+)(\d\d?):(\d\d):(\d\d)(?:\.(\d*))?(?:[ \t]*(?:Z|([-+])(\d\d?)(?::(\d\d))?))?)?$/;
 
 /**
- * Built with `Date.UTC` from the matched fields: a timestamp without a zone
- * is UTC (the 1.1 timestamp type), and `new Date` reads the space-separated
- * form as local time. PyYAML's timestamp constructor raises on a date or time
- * out of range and on a zone of 24 hours or more, so the file does not load.
+ * Built with the UTC setters from the matched fields: a timestamp without a
+ * zone is UTC (the 1.1 timestamp type), `new Date` reads the space-separated
+ * form as local time, and `Date.UTC` maps years 0-99 to the 1900s. PyYAML's
+ * timestamp constructor raises on a date or time out of range and on a zone
+ * of 24 hours or more, so the file does not load.
  */
 const timestamp = (s: string) => {
   const [, y, mo, d, h, mi, sec, fraction, sign, zh, zm] =
@@ -335,7 +356,9 @@ const timestamp = (s: string) => {
     sign === undefined
       ? 0
       : (sign === "-" ? -1 : 1) * (Number(zh) * 60 + Number(zm ?? 0));
-  const local = new Date(Date.UTC(year, month, day, hour, minute, second));
+  const local = new Date(0);
+  local.setUTCFullYear(year, month, day);
+  local.setUTCHours(hour, minute, second);
   const read = [
     local.getUTCFullYear(),
     local.getUTCMonth(),
@@ -482,12 +505,17 @@ const grammar = fc.record<History>({
   topComment: fc.boolean(),
   tailComment: fc.boolean(),
   steps: fc.array(
-    fc.record({
-      kind: fc.constantFrom("upsert" as const, "remove" as const),
-      name: fc.constantFrom(...SAFE_NAMES),
-      url: fc.constantFrom(...YAML_URLS),
-      flag: fc.option(writtenString),
-    }),
+    fc.record(
+      {
+        kind: fc.constantFrom("upsert" as const, "remove" as const),
+        name: fc.constantFrom(...SAFE_NAMES),
+        url: fc.constantFrom(...YAML_URLS),
+        flag: fc.option(writtenString),
+        field: fc.constantFrom("env" as const, "headers" as const),
+        key: fc.constantFrom(...WRITTEN_KEYS),
+      },
+      { requiredKeys: ["kind", "name", "url", "flag"] },
+    ),
     { minLength: 1, maxLength: 4 },
   ),
 });
@@ -615,10 +643,7 @@ function model(plan: Plan): Expected {
   );
   const steps = plan.steps.map((step) => {
     if (step.kind === "upsert") {
-      installed.set(step.name, {
-        entry: entry(step.url, step.flag ?? undefined),
-        marker: null,
-      });
+      installed.set(step.name, { entry: writtenEntry(step), marker: null });
     } else {
       installed.delete(step.name);
     }
@@ -652,6 +677,10 @@ const STATES = {
   divergentStored: "version-divergent plain scalar in stored server",
   retypedWrite: "written string that reads as another type unquoted",
   refusedWrite: "written string the agent refuses unquoted",
+  rawWrite: "written string holding a character yaml writes raw",
+  headersWrite: "written headers map",
+  retypedKey: "written key that reads as another type or is refused unquoted",
+  mergeKeyWrite: "written key <<",
   mergeOutside: "merge key outside server map",
 } as const;
 const ALL_STATES: ReadonlyArray<string> = Object.values(STATES);
@@ -683,10 +712,18 @@ function reached(plan: Plan): Array<string> {
     if (step.kind === "upsert") {
       s.add(names.has(step.name) ? STATES.upsertExisting : STATES.upsertNew);
       names.add(step.name);
-      const read =
-        step.flag === null ? "itself" : unquotedRead(step.flag, plan.version);
-      if (read !== "itself") s.add(STATES.retypedWrite);
-      if (read === "refused") s.add(STATES.refusedWrite);
+      if (step.flag !== null) {
+        const read = unquotedRead(step.flag, plan.version);
+        if (read !== "itself") s.add(STATES.retypedWrite);
+        if (read === "refused") s.add(STATES.refusedWrite);
+        const key = step.key ?? "FLAG";
+        if ([step.flag, key].some((x) => RAW_IN_YAML_OUTPUT.test(x)))
+          s.add(STATES.rawWrite);
+        if (step.field === "headers") s.add(STATES.headersWrite);
+        if (unquotedRead(key, plan.version) !== "itself")
+          s.add(STATES.retypedKey);
+        if (key === "<<") s.add(STATES.mergeKeyWrite);
+      }
     } else {
       s.add(names.has(step.name) ? STATES.removePresent : STATES.removeAbsent);
       if (names.delete(step.name) && names.size === 0) s.add(STATES.mapEmptied);
@@ -714,13 +751,33 @@ function extractMarkers(text: string): ReadonlyArray<number> {
   return out.sort((a, b) => a - b);
 }
 
+/** PyYAML's reader refuses these anywhere in a file; YAML 1.2.2 §5.1 leaves them out of c-printable. */
+const NON_PRINTABLE = /[\x7f-\x84\x86-\x9f\ufffe\uffff]/;
+
+/** Line breaks in YAML 1.1 (§5.4) and to PyYAML; ordinary characters in YAML 1.2. */
+const YAML_11_BREAK = /[\x85\u2028\u2029]/;
+
+const codePoint = (c: string) =>
+  `U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+
 /**
  * Reads a file as the agent would. yaml supplies only the structure (its
  * failsafe schema keeps every scalar a string, and resolves `<<` merges in
  * YAML 1.1, which has the merge type); `typePlain` types each unquoted value.
- * Keys stay strings, which the limits make true in both versions.
+ * An unquoted key must type as the same string, except a YAML 1.1 `<<`, which
+ * PyYAML takes as a merge key and refuses unless it merges a mapping.
  */
 function readAsAgent(text: string, version: YamlVersion): unknown {
+  const unprintable = NON_PRINTABLE.exec(text);
+  if (unprintable)
+    throw new Error(
+      `the agent's reader refuses a raw ${codePoint(unprintable[0])}`,
+    );
+  const lineBreak = version === "1.1" ? YAML_11_BREAK.exec(text) : null;
+  if (lineBreak)
+    throw new Error(
+      `PyYAML reads a raw ${codePoint(lineBreak[0])} inside a scalar as a line break`,
+    );
   const doc = parseDocument(text, {
     version,
     schema: "failsafe",
@@ -728,15 +785,28 @@ function readAsAgent(text: string, version: YamlVersion): unknown {
   });
   const [error] = doc.errors;
   if (error) throw new Error(`${error.code}: ${error.message}`);
+  const isMergeKey = (node: unknown) =>
+    version === "1.1" &&
+    isScalar(node) &&
+    node.type === "PLAIN" &&
+    node.value === "<<";
   visit(doc, {
+    Pair(_, pair) {
+      if (isMergeKey(pair.key) && !isAlias(pair.value) && !isMap(pair.value))
+        throw new Error("PyYAML refuses a << merge key that merges a scalar");
+    },
     Scalar(key, node) {
-      if (
-        key !== "key" &&
-        !node.tag &&
-        node.type === "PLAIN" &&
-        typeof node.value === "string"
-      )
+      if (node.tag || node.type !== "PLAIN" || typeof node.value !== "string")
+        return;
+      if (key !== "key") {
         node.value = typePlain(node.value, version);
+      } else if (!isMergeKey(node)) {
+        const typed = typePlain(node.value, version);
+        if (typed !== node.value)
+          throw new Error(
+            `the agent reads the key ${JSON.stringify(node.value)} as ${JSON.stringify(typed)}`,
+          );
+      }
     },
   });
   return doc.toJS();
@@ -771,13 +841,9 @@ const driverWith =
         let threw: string | undefined;
         try {
           if (step.kind === "upsert") {
-            const entry =
-              step.flag === null
-                ? { url: step.url }
-                : { url: step.url, env: { FLAG: step.flag } };
             writeYamlConfig(
               path,
-              { [plan.configKey]: { [step.name]: entry } },
+              { [plan.configKey]: { [step.name]: writtenEntry(step) } },
               plan.configKey,
               plan.version,
             );
@@ -785,7 +851,10 @@ const driverWith =
             removeYamlConfigKey(path, plan.configKey, step.name, plan.version);
           }
         } catch (err) {
-          threw = err instanceof Error ? err.message : String(err);
+          threw = (err instanceof Error ? err.message : String(err)).replaceAll(
+            dir,
+            "<dir>",
+          );
         }
         if (edit && existsSync(path))
           writeFileSync(path, edit(readFileSync(path, "utf-8")));
@@ -872,7 +941,7 @@ function checkSteps(
     if (rec.parseError) {
       return violation(
         `step ${i} parse`,
-        `wrote invalid YAML: ${rec.parseError}`,
+        `the agent cannot read the written file: ${rec.parseError}`,
         lawName,
         { actual: rec.parseError, expected: "valid YAML" },
       );
@@ -1250,13 +1319,12 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
     }),
   },
   {
-    name: "YAML 1.1 writes PyYAML timestamps and special floats",
+    name: "YAML 1.1 writes PyYAML timestamps",
     enters: [
       STATES.v11,
       STATES.fileAbsent,
       STATES.retypedWrite,
       STATES.upsertNew,
-      STATES.upsertExisting,
     ],
     build: (base): History => ({
       ...base,
@@ -1268,36 +1336,123 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
           kind: "upsert",
           name: "neon",
           url: "https://mcp.neon.tech/mcp",
-          flag: "2026-10-23T10:00:00.",
+          flag: "2026-10-23t10:00:00.",
         },
         {
           kind: "upsert",
           name: "github",
           url: "https://api.github.com/mcp",
-          flag: "2026-10-23 10:00:00.5 Z",
-        },
-        {
-          kind: "upsert",
-          name: "srv-2",
-          url: "https://new.example/mcp",
-          flag: ".inf",
-        },
-        {
-          kind: "upsert",
-          name: "neon",
-          url: "https://mcp.neon.tech/mcp",
-          flag: ".nan",
+          flag: "2026-10-23 10:00:00. Z",
         },
       ],
     }),
   },
   {
-    name: "YAML 1.2 writes strings PyYAML refuses",
+    name: "YAML 1.1 writes header and env names PyYAML does not read as strings unquoted",
+    enters: [
+      STATES.v11,
+      STATES.fileAbsent,
+      STATES.upsertNew,
+      STATES.headersWrite,
+      STATES.retypedKey,
+      STATES.mergeKeyWrite,
+    ],
+    build: (base): History => ({
+      ...base,
+      version: "1.1",
+      configKey: "mcp_servers",
+      filePresent: false,
+      steps: [
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: "plain text",
+          field: "headers",
+          key: "<<",
+        },
+        {
+          kind: "upsert",
+          name: "github",
+          url: "https://api.github.com/mcp",
+          flag: "plain text",
+          field: "env",
+          key: "=",
+        },
+        {
+          kind: "upsert",
+          name: "srv-2",
+          url: "https://new.example/mcp",
+          flag: "plain text",
+          field: "headers",
+          key: "on",
+        },
+        {
+          kind: "upsert",
+          name: "my_server",
+          url: "https://updated.example/mcp",
+          flag: "plain text",
+          field: "env",
+          key: "2026-10-23T10:00:00.",
+        },
+      ],
+    }),
+  },
+  {
+    name: "YAML 1.1 writes characters yaml writes raw",
+    enters: [
+      STATES.v11,
+      STATES.fileAbsent,
+      STATES.upsertNew,
+      STATES.headersWrite,
+      STATES.rawWrite,
+    ],
+    build: (base): History => ({
+      ...base,
+      version: "1.1",
+      configKey: "mcp_servers",
+      filePresent: false,
+      steps: [
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: "a\u2028b",
+        },
+        {
+          kind: "upsert",
+          name: "github",
+          url: "https://api.github.com/mcp",
+          flag: "a\u0085b",
+          field: "headers",
+          key: "X-Api-Key",
+        },
+        {
+          kind: "upsert",
+          name: "srv-2",
+          url: "https://new.example/mcp",
+          flag: "a\ufffeb",
+        },
+        {
+          kind: "upsert",
+          name: "my_server",
+          url: "https://updated.example/mcp",
+          flag: "a\u2029b",
+          field: "headers",
+          key: "a\u2028b",
+        },
+      ],
+    }),
+  },
+  {
+    name: "YAML 1.2 writes a << header name and a U+FFFE value",
     enters: [
       STATES.v12,
       STATES.fileAbsent,
-      STATES.retypedWrite,
       STATES.upsertNew,
+      STATES.headersWrite,
+      STATES.mergeKeyWrite,
+      STATES.rawWrite,
     ],
     build: (base): History => ({
       ...base,
@@ -1309,25 +1464,15 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
           kind: "upsert",
           name: "neon",
           url: "https://mcp.neon.tech/mcp",
-          flag: "=",
+          flag: "plain text",
+          field: "headers",
+          key: "<<",
         },
         {
           kind: "upsert",
           name: "github",
           url: "https://api.github.com/mcp",
-          flag: "<<",
-        },
-        {
-          kind: "upsert",
-          name: "srv-2",
-          url: "https://new.example/mcp",
-          flag: "a\tb",
-        },
-        {
-          kind: "upsert",
-          name: "keep",
-          url: "https://example.com/mcp",
-          flag: "-.inf",
+          flag: "a\ufffeb",
         },
       ],
     }),
@@ -1353,7 +1498,7 @@ const replaceStep = (
 const RUNS = { runs: 20, fixedSeeds: [20261210], bases: 1 } as const;
 const TIMEOUT = 30_000;
 const LIMITS =
-  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs. Unquoted 019, exponent floats without a dot (1e3), -.5, and y/n are not generated as stored scalars: in YAML 1.1 files readYamlConfig reads them as 19, 1000, -0.5, and true/false, where PyYAML reads strings; they are generated as written strings. Written strings holding U+0085, U+2028, U+2029, or a character PyYAML's reader refuses (such as U+FFFE) are not generated: render writes them unescaped, and PyYAML reads another string or refuses the file. Written keys are only server names and fixed field names. << merge keys outside the server map are generated only in YAML 1.1 files: readYamlConfig also merges them in Goose files, and YAML 1.2's core schema has no merge type. Stored timestamps are generated only as 2026-10-23 and 2026-10-23T10:00:00Z.";
+  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs. Unquoted 019, exponent floats without a dot (1e3), -.5, and y/n are not generated as stored scalars: in YAML 1.1 files readYamlConfig reads them as 19, 1000, -0.5, and true/false, where PyYAML reads strings; they are generated as written strings. << merge keys outside the server map are generated only in YAML 1.1 files: readYamlConfig also merges them in Goose files, and YAML 1.2's core schema has no merge type. Stored timestamps are generated only as 2026-10-23 and 2026-10-23T10:00:00Z.";
 const VERSION_AUTHORITY =
   "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: new entries are serialized in the agent's YAML version, 1.1 for Hermes (PyYAML, whose base-60 int needs a first digit 1-9) and 1.2 for Goose, and every other byte stays as written (#137). How each version types an unquoted scalar: PyYAML's implicit resolvers (the YAML 1.1 type repository, yaml.org/type, without y/n booleans and with dot-leading floats unsigned only) for Hermes, and YAML 1.2.2 §10.3.2 (core schema) for Goose.";
 
