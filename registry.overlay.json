@@ -417,5 +417,21 @@
         }
       ]
     }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "biz.apiclaw/mcp",
+      "title": "APIClaw",
+      "description": "Flat-rate OpenAI-compatible API MCP server. One API key for Claude, GPT, Gemini, DeepSeek, Qwen, Kimi and GLM (100+ models), $19-$129/mo for 500-8000 requests/day, free 50-request trial. API-key auth.",
+      "version": "1.0.0",
+      "websiteUrl": "https://apiclaw.biz",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://apiclaw.biz/mcp"
+        }
+      ]
+    }
   }
 ]
