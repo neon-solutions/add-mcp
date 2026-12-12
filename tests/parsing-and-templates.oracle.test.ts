@@ -17,8 +17,8 @@ Laws:
   `<your-variable-value-here>` for required/positional gaps, omit unset optional
   named args non-interactively, and return `cancelled: true` on symbol cancel.
 - P4, `toEntry` keeps a registry entry, with its npm package, exactly when it
-  has a remote or an npm package; `resolveServerName` names it by its
-  trimmed, lowercased title, or else by its id without a leading `com.` and
+  has a remote or an npm package, and null without a name, description, or
+  version; `resolveServerName` names it by its lowercased title, or else by its id without a leading `com.` and
   without any `mcp` (`com.intercom/mcp` → `intercom`, `commcp.foo/bar` →
   `com-foo-bar`); `resolveTemplateUrl` fills
   only non-empty own keys. Checked on generated entries and on every entry of
@@ -1126,7 +1126,9 @@ oracleProperty({
 // adds that every `mcp` goes too, inside a word as well (`com.neon.mcp` →
 // `neon`, `commcp.foo/bar` → `com-foo-bar`), that an id made only of those
 // words keeps all of them (`com.mcp` → `com-mcp`), and that an id with no
-// letters or digits installs as `server`.
+// letters or digits installs as `server`. toEntry returns a
+// RegistryServerEntry, whose type requires a name, description, and version,
+// so an item without a server, or a server without one of them, gives null.
 //
 // The model reads the id as its alphanumeric runs: the leading `com` run is
 // dropped when the id starts with `com.`, `mcp` is removed from every run,
@@ -1141,8 +1143,8 @@ oracleProperty({
 // with its title, and without it, so the untitled rule also sees the
 // 1,500-odd real registry ids. The driver observes the parsed entry as data,
 // the resolved names, and the substituted URL, recording a throw in place of
-// a value; the check compares each with the model, except where a limit
-// leaves the answer open.
+// a value; the check compares each with the model, and where a limit leaves
+// the answer open it fails only on a throw.
 
 type FindTarget =
   | "remote"
@@ -1153,12 +1155,17 @@ type FindTarget =
   | "empty-remotes"
   | "none";
 
-const INCOMPLETE_FIELDS = [
+const ABSENT_FIELDS = [
+  "no-server",
   "no-name",
-  "empty-name",
   "no-description",
-  "empty-description",
   "no-version",
+] as const;
+
+const INCOMPLETE_FIELDS = [
+  ...ABSENT_FIELDS,
+  "empty-name",
+  "empty-description",
   "empty-version",
 ] as const;
 
@@ -1184,7 +1191,6 @@ const P4_STATES = {
   unsetProtoKey: "unset Object.prototype key stays as placeholder",
   titledSlug: "slug title names the server",
   nonSlugTitle: "title that is not a slug names the server lowercased",
-  paddedTitle: "padded title names the server trimmed",
   comDomain: "untitled: leading com. dropped while inner com kept",
   mcpInToken: "untitled: mcp removed from inside a longer token",
   fallbackTokens: "untitled: id of only com and mcp keeps every token",
@@ -1194,13 +1200,15 @@ const P4_STATES = {
   noTarget: "entry without a remote or package returns null",
   ociOnly: "oci-only entry returns null",
   pypiOnly: "pypi-only entry returns null",
+  absentField:
+    "item without a server, or entry without a name, description, or version, returns null",
+  emptyField:
+    "entry with an empty name, description, or version returns (result under a limit)",
   registryChecked: "every bundled registry.json entry checked",
 } as const;
 
 const P4_MEASURED = {
-  blankTitle: "blank or whitespace-only title (limit)",
-  incompleteFields:
-    "entry missing a name, description, or version, or with one empty (limit)",
+  blankOrPaddedTitle: "blank or padded title (limit)",
 } as const;
 
 type LooseServer = NonNullable<RegistryServerListItem["server"]>;
@@ -1249,7 +1257,8 @@ const PROTO_KEYS = new Set([
   "__proto__",
 ]);
 
-// An expectation the law owes, or a limit under which the law makes no claim.
+// An expectation the law owes, or a limit under which the law owes only that
+// the call returns.
 type Owed<T> =
   | { readonly kind: "owed"; readonly value: T }
   | { readonly kind: "open"; readonly limit: string };
@@ -1277,21 +1286,24 @@ function expectedServerName(
   title: string | undefined,
 ): Owed<string> {
   if (title === undefined) return { kind: "owed", value: idName(id) };
-  const trimmed = title.trim();
-  return trimmed.length > 0
-    ? { kind: "owed", value: trimmed.toLowerCase() }
-    : { kind: "open", limit: P4_MEASURED.blankTitle };
-}
-
-function hasRequiredFields(server: LooseServer): boolean {
-  return Boolean(server.name && server.description && server.version);
+  return title.length > 0 && title.trim() === title
+    ? { kind: "owed", value: title.toLowerCase() }
+    : { kind: "open", limit: P4_MEASURED.blankOrPaddedTitle };
 }
 
 function expectedEntry(
   server: LooseServer,
 ): Owed<Record<string, unknown> | null> {
-  if (!hasRequiredFields(server)) {
-    return { kind: "open", limit: P4_MEASURED.incompleteFields };
+  const { name, description, version } = server;
+  if (
+    name === undefined ||
+    description === undefined ||
+    version === undefined
+  ) {
+    return { kind: "owed", value: null };
+  }
+  if (!name || !description || !version) {
+    return { kind: "open", limit: P4_STATES.emptyField };
   }
   const npm = (server.packages ?? []).find((pkg) => pkg.registryType === "npm");
   if (!npm && (server.remotes ?? []).length === 0) {
@@ -1313,10 +1325,14 @@ function expectedEntry(
   };
 }
 
-// The value the check compares: under a limit both sides become the
-// expectation itself.
+function threw(actual: unknown): boolean {
+  return typeof actual === "object" && actual !== null && "threw" in actual;
+}
+
+// The value the check compares: under a limit any returned value becomes the
+// expectation itself, and a recorded throw stays a mismatch.
 function admitted<T>(actual: unknown, expected: Owed<T>): unknown {
-  return expected.kind === "owed" ? actual : expected;
+  return expected.kind === "owed" || threw(actual) ? actual : expected;
 }
 
 function owedView<T>(expected: Owed<T>): unknown {
@@ -1357,6 +1373,7 @@ function findServer(h: FindHistory): LooseServer {
   };
   const fields: Record<FindFields, Partial<typeof required>> = {
     complete: required,
+    "no-server": required,
     "no-name": { ...required, name: undefined },
     "empty-name": { ...required, name: "" },
     "no-description": { ...required, description: undefined },
@@ -1399,6 +1416,15 @@ function nameInput(server: LooseServer, title: string | undefined) {
     version !== undefined
     ? { name, title, description, version }
     : undefined;
+}
+
+function findItem(h: FindHistory): RegistryServerListItem {
+  return h.fields === "no-server" ? {} : { server: findServer(h) };
+}
+
+function findNameInput(h: FindHistory) {
+  const { server } = findItem(h);
+  return server === undefined ? undefined : nameInput(server, h.title);
 }
 
 function attempt(call: () => unknown): unknown {
@@ -1466,16 +1492,16 @@ function reachedFind(
   entry: Owed<unknown>,
   name: Owed<string> | null,
 ): Array<string> {
-  const input = nameInput(findServer(h), h.title);
+  const input = findNameInput(h);
   const id = input?.name ?? "";
   const tokens = idTokens(id);
   const afterCom = id.toLowerCase().startsWith("com.")
     ? tokens.slice(1)
     : tokens;
   const untitled = input !== undefined && h.title === undefined;
-  const title = h.title?.trim() ?? "";
-  const titled = input !== undefined && title.length > 0;
-  const parsed = entry.kind === "owed";
+  const title = h.title ?? "";
+  const titled = name?.kind === "owed" && title.length > 0;
+  const complete = h.fields === "complete";
   return [
     ...(h.checkRegistry ? [P4_STATES.registryChecked] : []),
     ...(h.provideValue && h.varVal.length > 0 ? [P4_STATES.resolvedUrl] : []),
@@ -1489,7 +1515,6 @@ function reachedFind(
     ...(titled && !SLUG.test(title.toLowerCase())
       ? [P4_STATES.nonSlugTitle]
       : []),
-    ...(titled && title !== h.title ? [P4_STATES.paddedTitle] : []),
     ...(untitled &&
     id.startsWith("com.") &&
     afterCom.some((t) => t.includes("com"))
@@ -1504,13 +1529,14 @@ function reachedFind(
       ? [P4_STATES.fallbackTokens]
       : []),
     ...(untitled && tokens.length === 0 ? [P4_STATES.fallbackServer] : []),
-    ...(parsed && h.target === "npm" ? [P4_STATES.npmOnly] : []),
-    ...(parsed && h.target === "remote+npm" ? [P4_STATES.hybrid] : []),
-    ...(parsed && (h.target === "empty-remotes" || h.target === "none")
+    ...(complete && h.target === "npm" ? [P4_STATES.npmOnly] : []),
+    ...(complete && h.target === "remote+npm" ? [P4_STATES.hybrid] : []),
+    ...(complete && (h.target === "empty-remotes" || h.target === "none")
       ? [P4_STATES.noTarget]
       : []),
-    ...(parsed && h.target === "oci" ? [P4_STATES.ociOnly] : []),
-    ...(parsed && h.target === "pypi" ? [P4_STATES.pypiOnly] : []),
+    ...(complete && h.target === "oci" ? [P4_STATES.ociOnly] : []),
+    ...(complete && h.target === "pypi" ? [P4_STATES.pypiOnly] : []),
+    ...(h.fields.startsWith("no-") ? [P4_STATES.absentField] : []),
     ...(entry.kind === "open" ? [entry.limit] : []),
     ...(name?.kind === "open" ? [name.limit] : []),
   ];
@@ -1525,11 +1551,11 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every registry entry with a non-empty name, description, and version, toEntry returns the entry with its npm package when it has a remote or an npm package, and null when it has neither, so an oci-only or pypi-only entry gives null; resolveServerName returns the trimmed, lowercased title when the entry has a non-blank title, and otherwise lowercases the registry id, drops a leading 'com.', removes every 'mcp' substring, and joins the remaining alphanumeric runs with '-', falling back to all of the id's alphanumeric runs and then to 'server'; resolveTemplateUrl substitutes only non-empty own keys of values, so unset Object.prototype names and empty values stay placeholders. This holds for generated entries and for every entry of the bundled registry.json, with and without its title.",
+      "toEntry returns null for a registry item without a server or with a server lacking a name, description, or version, returns without throwing for one where any of them is empty, and for every entry with all three non-empty returns the entry with its npm package when it has a remote or an npm package, and null when it has neither, so an oci-only or pypi-only entry gives null; resolveServerName returns the lowercased title when the entry has a non-blank title without leading or trailing whitespace, and for an untitled entry lowercases the registry id, drops a leading 'com.', removes every 'mcp' substring, and joins the remaining alphanumeric runs with '-', falling back to all of the id's alphanumeric runs and then to 'server'; resolveTemplateUrl substitutes only non-empty own keys of values, so unset Object.prototype names and empty values stay placeholders. This holds for generated entries and for every entry of the bundled registry.json, with and without its title.",
     authority:
-      "tests/find.test.ts ('searchRegistry filters out non-installable entries (no npm package and no remotes)', 'resolveServerName uses lowercased title when present', 'resolveServerName removes com and mcp from fallback name', 'resolveServerName strips only a leading com. prefix', whose cases include `commcp.foo/bar` → `com-foo-bar`, 'resolveServerName returns 'server' as ultimate fallback', 'resolveTemplateUrl leaves Object.prototype names and empty values as placeholders'); CHANGELOG.md 2.8.0 ('Only a leading `com.` is now removed, so `com.intercom/mcp` installs as `intercom` ... and `io.github.commerce/tool` as `io-github-commerce-tool`'; '`find` no longer fills remote URL placeholders such as `{constructor}` or `{toString}` with JavaScript built-ins'); README.md and web/content/docs/02-cli/02-find.mdx ('-n, --name' defaults to the selected catalog entry name).",
+      "tests/find.test.ts ('searchRegistry filters out non-installable entries (no npm package and no remotes)', 'resolveServerName uses lowercased title when present', 'resolveServerName removes com and mcp from fallback name', 'resolveServerName strips only a leading com. prefix', whose cases include `commcp.foo/bar` → `com-foo-bar`, 'resolveServerName returns 'server' as ultimate fallback', 'resolveTemplateUrl leaves Object.prototype names and empty values as placeholders'); CHANGELOG.md 2.8.0 ('Only a leading `com.` is now removed, so `com.intercom/mcp` installs as `intercom` ... and `io.github.commerce/tool` as `io-github-commerce-tool`'; '`find` no longer fills remote URL placeholders such as `{constructor}` or `{toString}` with JavaScript built-ins'); README.md and web/content/docs/02-cli/02-find.mdx ('-n, --name' defaults to the selected catalog entry name); src/find.ts, where toEntry returns RegistryServerEntry | null and the exported RegistryServerEntry type requires name, description, and version as strings, and searchRegistry drops a whole registry's results when toEntry throws on one of its entries.",
     limits:
-      "Entries from user-configured registries are not validated, and no test, doc, or CHANGELOG entry states what find does with an entry whose name, description, or version is missing or empty: toEntry returns null for it, and the check makes no claim about toEntry there (resolveServerName is still checked whenever all three are strings). Nor does any of them say whether a blank or whitespace-only title counts as a title: resolveServerName falls back to the id, and the check makes no claim about the name.",
+      "Entries from user-configured registries are not validated, and no test, doc, or CHANGELOG entry says whether toEntry should return null or an entry when the name, description, or version is an empty string: the code returns null, and the check owes only that toEntry returns (resolveServerName is still checked on such entries). Nor does any of them say how a blank or padded title names the server: the code trims it and falls back to the id when nothing is left, and the check owes only that resolveServerName returns.",
   },
   histories: {
     arbitrary: fc.record<FindHistory>({
@@ -1743,13 +1769,23 @@ oracleProperty({
           checkRegistry: false,
         }),
       },
+      ...ABSENT_FIELDS.map((fields) => ({
+        name: `npm entry (${fields}) returns null`,
+        enters: [P4_STATES.absentField],
+        build: (base: FindHistory): FindHistory => ({
+          ...base,
+          fields,
+          target: "npm",
+          checkRegistry: false,
+        }),
+      })),
       {
-        name: "padded title is trimmed and lowercased",
-        enters: [P4_STATES.paddedTitle, P4_STATES.nonSlugTitle],
+        name: "npm entry with an empty description",
+        enters: [P4_STATES.emptyField],
         build: (base): FindHistory => ({
           ...base,
-          fields: "complete",
-          title: "  Neon Postgres  ",
+          fields: "empty-description",
+          target: "npm",
           checkRegistry: false,
         }),
       },
@@ -1769,10 +1805,13 @@ oracleProperty({
   // The generated entry, its name, and its URL come from the history alone;
   // the registry rows come from each bundled entry's own fields.
   model: (h) => {
-    const server = findServer(h);
-    const input = nameInput(server, h.title);
+    const { server } = findItem(h);
+    const input = findNameInput(h);
     return {
-      entry: expectedEntry(server),
+      entry:
+        server === undefined
+          ? { kind: "owed" as const, value: null }
+          : expectedEntry(server),
       name:
         input === undefined ? null : expectedServerName(input.name, h.title),
       url:
@@ -1790,7 +1829,7 @@ oracleProperty({
     const asData = (value: unknown): unknown =>
       value === null ? null : JSON.parse(JSON.stringify(value));
     try {
-      const server = findServer(plan);
+      const item = findItem(plan);
       const values: Record<string, string> = {};
       if (plan.provideValue) {
         Object.defineProperty(values, plan.varKey, {
@@ -1799,9 +1838,9 @@ oracleProperty({
           configurable: true,
         });
       }
-      const input = nameInput(server, plan.title);
+      const input = findNameInput(plan);
       observe("find", {
-        entry: attempt(() => asData(toEntry({ server }))),
+        entry: attempt(() => asData(toEntry(item))),
         name:
           input === undefined ? null : attempt(() => resolveServerName(input)),
         url: resolveTemplateUrl(TEMPLATE_URL(plan.varKey), values),
@@ -2012,9 +2051,9 @@ oracleProperty({
         ),
     },
     {
-      name: "padded title returned untrimmed",
+      name: "entry without a version parsed as installable",
       law: P4_LAW,
-      history: { constructed: "padded title is trimmed and lowercased" },
+      history: { constructed: "npm entry (no-version) returns null" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "find"
@@ -2022,7 +2061,27 @@ oracleProperty({
                 checkpoint: o.checkpoint,
                 value: {
                   ...(o.value as Record<string, unknown>),
-                  name: "  neon postgres  ",
+                  entry: {
+                    name: "io.neon/postgres",
+                    package: FIND_PACKAGES.npm,
+                  },
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "toEntry throws on an empty description",
+      law: P4_LAW,
+      history: { constructed: "npm entry with an empty description" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "find"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  entry: { threw: "Cannot read properties of undefined" },
                 },
               }
             : o,
@@ -2212,8 +2271,8 @@ const P5_MODE_STATES: Record<RegistryMode, string> = {
 
 // The decision's rule, entry by entry: the legacy URL becomes the new one, a
 // missing or legacy label becomes the new label, and any other label stays.
-// Entries left sharing a URL collapse into one at the earlier position; which
-// of their labels survives is open, so `keep` picks one of the two outcomes.
+// Entries left sharing a URL collapse into one; which of their labels
+// survives is open, so `keep` picks one of the two outcomes.
 function readBackRegistries(
   saved: ReadonlyArray<{ url: string; label?: string }>,
   keep: "earlier" | "later",
@@ -2261,7 +2320,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      "isPrototypeMemberName rejects __proto__/constructor/toString and accepts ordinary names; isBearerTokenEnvName enforces POSIX env identifiers; saveSelectedAgents/getLastSelectedAgents and saveFindRegistries/getFindRegistries round-trip accurately, a registry list that was never saved reading back as empty; getFindRegistries rewrites the legacy registry URL to the default one, giving a missing or legacy label the default label and keeping a custom label, collapses the entries this leaves sharing a URL into one at the earlier position, and writes the migrated list back to $XDG_CONFIG_HOME/add-mcp/config.json beside the saved agents.",
+      "isPrototypeMemberName rejects __proto__/constructor/toString and accepts ordinary names; isBearerTokenEnvName enforces POSIX env identifiers; saveSelectedAgents/getLastSelectedAgents and saveFindRegistries/getFindRegistries round-trip accurately, a registry list that was never saved reading back as empty; getFindRegistries rewrites the legacy registry URL to the default one, giving a missing or legacy label the default label and keeping a custom label, collapses the entries this leaves sharing a URL into one, and writes the migrated list back to $XDG_CONFIG_HOME/add-mcp/config.json beside the saved agents.",
     authority:
       "tests/config.test.ts ('readConfig returns empty config for missing file', 'getFindRegistries migrates the legacy registry URL and persists it', 'keeps a custom label on the migrated URL', 'dedupes when old and new URLs both exist', 'respects XDG_CONFIG_HOME') and src/schema.ts; Decision by Andre Landgraf (GitHub andrelandgraf), 2026-07-06: saved configs pointing at the old registry URL are rewritten automatically on the next run, preserving custom labels and deduping (#69).",
     limits:
