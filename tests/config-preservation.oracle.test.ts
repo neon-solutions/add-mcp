@@ -110,9 +110,9 @@ entries inside `mcpServers` is not compared. Apart from the unterminated
 TOML string, starting files are well-formed: no malformed JSONC, no root
 array, no `mcpServers` of the wrong type, and no dates or integers beyond
 2^53. Server urls and commands are never empty. Every server-map entry is a
-table: `listInstalledServers` skips an entry that is not (null, a string, a
-number, a boolean), while `removeServer` reports it `removed: true`
-and deletes it. The `mcpServers` key itself is never repeated: the writers
+table: `listInstalledServers` skips null, string, number, and boolean
+entries while `removeServer` reports them `removed: true` and deletes them;
+array entries, which both list and remove, are not generated either. The `mcpServers` key itself is never repeated: the writers
 edit its first copy, or fail when that copy is an array, while
 `listInstalledServers` reads the last. What upsert and remove do to an unreadable file is not checked. JSON
 starting files hold no `__proto__` key and no server of that name:
@@ -1961,7 +1961,7 @@ const AUTHORITY = {
 const ORDINARY_LIMITS =
   "This property draws printable strings and keys other than type, url, and command; names and keys that shadow Object.prototype, control characters, and server-like top-level tables are in the edge-inputs property of the same law.";
 const SHAPE_LIMITS =
-  "Every server-map entry is a table, because listInstalledServers skips an entry that is not (null, a string, a number, a boolean) while removeServer reports it removed: true and deletes it; the mcpServers key itself is never repeated, because the writers edit its first copy, or fail when that copy is an array, while listInstalledServers reads the last.";
+  "Every server-map entry is a table, because listInstalledServers skips null, string, number, and boolean entries while removeServer reports them removed: true and deletes them, and array entries, which both list and remove, are not generated either; the mcpServers key itself is never repeated, because the writers edit its first copy, or fail when that copy is an array, while listInstalledServers reads the last.";
 const TOML_LIMITS = `TOML comments, number types (1.0 becomes 1), and value spelling are not checked; no document promises them for Codex or Grok Build. Starting files are well-formed TOML or JSONC; server urls and commands are never empty; dates and integers beyond 2^53 are not generated; JSON files hold no __proto__ key (jsonc-parser drops it). ${SHAPE_LIMITS} Project installs only.`;
 
 oracleProperty({
