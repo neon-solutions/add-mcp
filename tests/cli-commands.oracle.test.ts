@@ -10,7 +10,8 @@ Laws:
   exits 0 on valid operations and non-zero on invalid agent names without
   unhandled crashes.
 - C2, CLI `sync -y` between two project sides, each holding every server
-  under one name, groups servers by URL or package, skips a group whose
+  under one name, with no rename onto a name another written rename on that
+  side vacates, groups servers by URL or package, skips a group whose
   headers, env, or args differ (Zed's `{}` counts as a missing field), renames
   each other group to its shortest name and adds it where it is missing, and
   refuses with exit 1 any rename or addition onto a name that holds a
@@ -34,8 +35,8 @@ the tie-break between equally short names that README leaves unstated. It
 gives each side one name per server, because when an agent holds a server
 under two names `planNameClaims` also refuses a rename whose target only a
 refused write claims, which CHANGELOG 2.8.0 does not describe. It draws no
-rename onto a name another rename on the same side vacates; production
-refuses that rename and writes it on the next run.
+rename onto a name another written rename on the same side vacates;
+production refuses that rename and writes it on the next run.
 */
 
 import "./home-sandbox.mjs";
@@ -463,7 +464,7 @@ interface SyncRun {
  * (name collisions)" and not written, the rest of the plan runs, and a server
  * added under a renamed server's old name is kept. A rename's target is read
  * as of the start of the run, which holds only while no rename targets a name
- * another rename leaves (`renamesOntoRenamedName`).
+ * another written rename leaves (`renamesOntoVacatedName`).
  */
 function planSyncRun(sides: SyncSides): SyncRun {
   const groups = new Map<
@@ -550,14 +551,17 @@ function simulateSync(h: SyncHistory): readonly [SyncRun, SyncRun] {
   return [first, planSyncRun(first.after)];
 }
 
-function renamesOntoRenamedName(h: SyncHistory): boolean {
+function renamesOntoVacatedName(h: SyncHistory): boolean {
   return simulateSync(h).some((run) => {
     const renames = [...run.done, ...run.refused].filter(
       (write) => write.from !== null,
     );
     return renames.some((write) =>
-      renames.some(
-        (other) => other.side === write.side && other.from === write.to,
+      run.done.some(
+        (other) =>
+          other.from !== null &&
+          other.side === write.side &&
+          other.from === write.to,
       ),
     );
   });
@@ -772,11 +776,11 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every two project sides holding 0–3 servers each, every server under one name per side, `add-mcp sync -y` groups servers by URL or package name, skips a group whose headers, env, or args differ (an empty object and a missing field count as the same), renames every other group to its shortest name and adds it to the side that lacks it, and lists under `Skipped (name collisions)` without writing any rename or addition onto a name that holds a different server, except an addition onto the name a rename in the same run vacates. It exits 1 exactly when it skipped a collision, keeps unrelated config keys, and changes a side's file exactly when it writes to that side. A second run follows the same rule from the first run's result, so a run that skipped nothing is followed by one that changes nothing and reports already in sync, and a run that skipped a collision is followed by one that skips it again and writes nothing.",
+      "For every two project sides holding 0–3 servers each, every server under one name per side, and no rename onto a name another written rename on that side vacates, `add-mcp sync -y` groups servers by URL or package name, skips a group whose headers, env, or args differ (an empty object and a missing field count as the same), renames every other group to its shortest name and adds it to the side that lacks it, and lists under `Skipped (name collisions)` without writing any rename or addition onto a name that holds a different server, except an addition onto the name a rename in the same run vacates. It exits 1 exactly when it skipped a collision, keeps unrelated config keys, and changes a side's file exactly when it writes to that side. A second run follows the same rule from the first run's result, so a run that skipped nothing is followed by one that changes nothing and reports already in sync, and a run that skipped a collision is followed by one that skips it again and writes nothing.",
     authority:
       "README.md Sync Command (grouping by URL or package name, shortest name, conflicting headers, env, or args skipped with a warning) and the GitHub Copilot CLI paragraph under the Supported Agents table (`.mcp.json` is shared with Claude Code); CHANGELOG.md 2.8.0 entries for #164 (name collisions) and #167 (empty env and headers); tests/e2e/cli.test.ts sync tests.",
     limits:
-      'Project scope, two sides: Cursor or Claude Code (whose `.mcp.json` Copilot CLI also reads) against VS Code, Grok Build, or Zed, each holding 0–3 servers from two URLs and two packages (one also run without `-y`), named from `pg`, `api`, `neon`, and `search`. Those names differ in length, so no group needs a tie-break: README names only the shortest rule, and `pickCanonicalName` breaks ties by frequency, then alphabetically. A side holds each server under one name. When one agent holds a server under two names, `planNameClaims` also refuses a rename onto a name that held no different server, because it counts every planned write, refused ones included: with Cursor `api` and `search` both on https://alpha and VS Code `api` on https://beta, `sync -y` refuses Cursor\'s `search → api` with `another server is also planned as "api"` and exits 1 on every run. CHANGELOG 2.8.0 does not describe that refusal and no decision covers it. A rename onto a name another rename on the same side vacates is not generated; production refuses it (Cursor `search` and `neon` on alpha and beta, VS Code `neon` and `pg` on alpha and beta: run 1 writes `neon → pg` and refuses `search → neon`, run 2 writes `search → neon`). OpenCode and Kilo Code renames (`relocateOpenCodeServer`), the Copilot `.github/mcp.json` layout guard, transport skips (C3), and global scope are not exercised.',
+      'Project scope, two sides: Cursor or Claude Code (whose `.mcp.json` Copilot CLI also reads) against VS Code, Grok Build, or Zed, each holding 0–3 servers from two URLs and two packages (one also run without `-y`), named from `pg`, `api`, `neon`, and `search`. Those names differ in length, so no group needs a tie-break: README names only the shortest rule, and `pickCanonicalName` breaks ties by frequency, then alphabetically. A side holds each server under one name. When one agent holds a server under two names, `planNameClaims` also refuses a rename onto a name that held no different server, because it counts every planned write, refused ones included: with Cursor `api` and `search` both on https://alpha and VS Code `api` on https://beta, `sync -y` refuses Cursor\'s `search → api` with `another server is also planned as "api"` and exits 1 on every run. CHANGELOG 2.8.0 does not describe that refusal and no decision covers it. A rename onto a name another written rename on the same side vacates is not generated; production refuses it (Cursor `search` and `neon` on alpha and beta, VS Code `neon` and `pg` on alpha and beta: run 1 writes `neon → pg` and refuses `search → neon`, run 2 writes `search → neon`). OpenCode and Kilo Code renames (`relocateOpenCodeServer`), the Copilot `.github/mcp.json` layout guard, transport skips (C3), and global scope are not exercised.',
   },
   histories: {
     arbitrary: (() => {
@@ -812,7 +816,7 @@ oracleProperty({
           serversA: side,
           serversB: side,
         })
-        .filter((h) => !renamesOntoRenamedName(h));
+        .filter((h) => !renamesOntoVacatedName(h));
     })(),
     runs: 4,
     fixedSeeds: [20261210],
