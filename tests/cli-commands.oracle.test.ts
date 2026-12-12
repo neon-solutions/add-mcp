@@ -15,12 +15,15 @@ Laws:
 - C3, CLI `add <url> -g -y` and `sync -g -y` skip stdio-only Claude Desktop
   without writing `claude_desktop_config.json`, while installing/syncing
   supported servers to Cursor.
+- C4, CLI `remove -a <agent> <name> -y` targets only `<agent>` without
+  consuming `<name>` as an agent, `-a constructor` / `list -a toString` exit 1
+  with `Invalid agents` instead of crashing, quoted and path-with-flags command
+  targets split cleanly, and unterminated quotes fail before writing.
 
 Limits. Excludes known bugs tracked in GitHub issues:
 - #153: `sync` rename collisions and reused `oldName` deletions.
 - #154: `sync` false conflicts between agents emitting `{}` vs `undefined`
   (Zed, Goose, OpenCode).
-- #160: `remove -a <agent> <name>` flag ordering and `-a constructor` crash.
 */
 
 import "./home-sandbox.mjs";
@@ -95,8 +98,7 @@ oracleProperty({
     statement:
       "Running `add-mcp <source> -n <name> -a <agent> -y`, `add-mcp list -a <agent>`, and `add-mcp remove <name> -a <agent> -y` succeeds with exit 0, preserves colons in --header values and '=' in --env values, keeps unrelated top-level config keys and sibling servers, and rejects unknown agent names with non-zero exit.",
     authority: "README.md CLI reference and tests/e2e/cli.test.ts.",
-    limits:
-      "Places server name before -a in remove (see issue #160) and excludes prototype agent names.",
+    limits: "Project scope for cursor, claude-code, and vscode.",
   },
   histories: {
     arbitrary: fc.record<CliRoundTripHistory>({
@@ -788,6 +790,292 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   desktopProtected: false,
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+// ---------------------------------------------------------------------------
+// C4: -a flag ordering, prototype agent rejection, and quoted/path command targets
+
+type C4Mode =
+  | "remove-agent-before-name"
+  | "prototype-agent-rejected"
+  | "quoted-and-path-commands"
+  | "unterminated-quote";
+
+interface C4History {
+  readonly mode: C4Mode;
+  readonly protoAgent: "constructor" | "toString" | "valueOf";
+}
+
+const C4_STATES = {
+  removeOrder: "remove -a <agent> <name> -y targets only that agent",
+  prototypeRejected: "Object.prototype agent name exits 1 with Invalid agents",
+  quotedAndPath:
+    "quoted args and path+flag targets split into command and args",
+  unterminatedRejected: "unterminated quote exits 1 before writing config",
+} as const;
+
+oracleProperty({
+  id: "C4 CLI -a flag ordering, prototype agent rejection, and command target splitting",
+  owns: [
+    "src/index.ts#extractSubcommandOptionsFromArgv",
+    "src/index.ts#resolveAgentType",
+    "src/index.ts#main",
+  ],
+  law: {
+    statement:
+      "CLI `remove -a cursor <name> -y` consumes one agent per -a and removes <name> from Cursor while keeping Claude Code intact; `-a constructor` and `list -a toString` exit 1 with `Invalid agents` and no TypeError; quoted and path-with-flags command targets write split command and args; and unterminated quotes exit 1 before creating any config file.",
+    authority: "tests/e2e/cli.test.ts and src/index.ts (issue #160).",
+    limits: "Project scope for cursor and claude-code.",
+  },
+  histories: {
+    arbitrary: fc.record<C4History>({
+      mode: fc.constantFrom(
+        "remove-agent-before-name",
+        "prototype-agent-rejected",
+        "quoted-and-path-commands",
+        "unterminated-quote",
+      ),
+      protoAgent: fc.constantFrom("constructor", "toString", "valueOf"),
+    }),
+    runs: 8,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(C4_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "remove -a cursor neon -y leaves claude-code intact",
+        enters: [C4_STATES.removeOrder],
+        build: () => ({
+          mode: "remove-agent-before-name",
+          protoAgent: "constructor",
+        }),
+      },
+      {
+        name: "-a constructor exits 1 with Invalid agents",
+        enters: [C4_STATES.prototypeRejected],
+        build: () => ({
+          mode: "prototype-agent-rejected",
+          protoAgent: "constructor",
+        }),
+      },
+      {
+        name: "quoted args and path+flag targets write split command/args",
+        enters: [C4_STATES.quotedAndPath],
+        build: () => ({
+          mode: "quoted-and-path-commands",
+          protoAgent: "constructor",
+        }),
+      },
+      {
+        name: "unterminated quote exits 1 without writing config",
+        enters: [C4_STATES.unterminatedRejected],
+        build: () => ({
+          mode: "unterminated-quote",
+          protoAgent: "constructor",
+        }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => {
+    switch (h.mode) {
+      case "remove-agent-before-name":
+        return {
+          code: 0,
+          cursorRemoved: true,
+          claudeKept: true,
+        };
+      case "prototype-agent-rejected":
+        return {
+          addCode: 1,
+          addHasInvalid: true,
+          addNoTypeError: true,
+          listCode: 1,
+          listHasInvalid: true,
+          listNoUndefined: true,
+        };
+      case "quoted-and-path-commands":
+        return {
+          quotedCode: 0,
+          quotedServer: {
+            command: "npx",
+            args: ["-y", "@neon/mcp", "--label", "a b"],
+          },
+          pathCode: 0,
+          pathServer: {
+            command: "/usr/local/bin/my-server",
+            args: ["--flag"],
+          },
+        };
+      case "unterminated-quote":
+        return {
+          code: 1,
+          hasUnterminated: true,
+          noStack: true,
+          fileCreated: false,
+        };
+    }
+  },
+  reached: (h) => {
+    switch (h.mode) {
+      case "remove-agent-before-name":
+        return [C4_STATES.removeOrder];
+      case "prototype-agent-rejected":
+        return [C4_STATES.prototypeRejected];
+      case "quoted-and-path-commands":
+        return [C4_STATES.quotedAndPath];
+      case "unterminated-quote":
+        return [C4_STATES.unterminatedRejected];
+    }
+  },
+  driver: async (plan, observe) => {
+    const cwd = mkdtempSync(join(tmpdir(), "add-mcp-cli-c4-"));
+    try {
+      if (plan.mode === "remove-agent-before-name") {
+        const cursorPath = join(cwd, ".cursor", "mcp.json");
+        mkdirSync(dirname(cursorPath), { recursive: true });
+        writeFileSync(
+          cursorPath,
+          JSON.stringify({
+            mcpServers: { neon: { url: "https://mcp.neon.tech/mcp" } },
+          }),
+        );
+        const claudePath = join(cwd, ".mcp.json");
+        writeFileSync(
+          claudePath,
+          JSON.stringify({
+            mcpServers: { neon: { url: "https://mcp.neon.tech/mcp" } },
+          }),
+        );
+        const res = runCli(["remove", "-a", "cursor", "neon", "-y"], cwd);
+        const cursorCfg = JSON.parse(readFileSync(cursorPath, "utf-8")) as {
+          mcpServers?: Record<string, unknown>;
+        };
+        const claudeCfg = JSON.parse(readFileSync(claudePath, "utf-8")) as {
+          mcpServers?: Record<string, unknown>;
+        };
+        observe("c4", {
+          code: res.code,
+          cursorRemoved: cursorCfg.mcpServers?.neon === undefined,
+          claudeKept: claudeCfg.mcpServers?.neon !== undefined,
+        });
+      } else if (plan.mode === "prototype-agent-rejected") {
+        const addRes = runCli(
+          ["https://mcp.example.com/mcp", "-a", plan.protoAgent, "-y"],
+          cwd,
+        );
+        const listRes = runCli(["list", "-a", plan.protoAgent], cwd);
+        observe("c4", {
+          addCode: addRes.code,
+          addHasInvalid: addRes.output.includes(
+            `Invalid agents: ${plan.protoAgent}`,
+          ),
+          addNoTypeError: !addRes.output.includes("TypeError"),
+          listCode: listRes.code,
+          listHasInvalid: listRes.output.includes(
+            `Invalid agents: ${plan.protoAgent}`,
+          ),
+          listNoUndefined: !listRes.output.includes("undefined"),
+        });
+      } else if (plan.mode === "quoted-and-path-commands") {
+        const quotedRes = runCli(
+          [
+            'npx -y @neon/mcp --label "a b"',
+            "-a",
+            "cursor",
+            "-y",
+            "--name",
+            "neon",
+          ],
+          cwd,
+        );
+        const pathRes = runCli(
+          ["/usr/local/bin/my-server --flag", "-a", "cursor", "-y"],
+          cwd,
+        );
+        const cfg = JSON.parse(
+          readFileSync(join(cwd, ".cursor", "mcp.json"), "utf-8"),
+        ) as { mcpServers: Record<string, unknown> };
+        observe("c4", {
+          quotedCode: quotedRes.code,
+          quotedServer: cfg.mcpServers.neon,
+          pathCode: pathRes.code,
+          pathServer: cfg.mcpServers["my-server"],
+        });
+      } else {
+        const res = runCli(
+          ["npx -y pkg --name 'O Brien", "-a", "cursor", "-y"],
+          cwd,
+        );
+        observe("c4", {
+          code: res.code,
+          hasUnterminated: res.output.includes(
+            "Unterminated ' quote in command",
+          ),
+          noStack: !/at parseSource|Error:/.test(res.output),
+          fileCreated: existsSync(join(cwd, ".cursor", "mcp.json")),
+        });
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected): Verdict => {
+    const actual = trace.find((o) => o.checkpoint === "c4")?.value;
+    return (
+      differs(
+        "cli parsing",
+        "C4 CLI -a flag ordering, prototype agent rejection, and command splitting",
+        actual,
+        expected,
+        "CLI option or command target parsing disagreed with model",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "remove -a cursor neon swallows neon as invalid agent",
+      law: "C4 CLI -a flag ordering, prototype agent rejection, and command splitting",
+      history: {
+        constructed: "remove -a cursor neon -y leaves claude-code intact",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "c4"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  code: 1,
+                  cursorRemoved: false,
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "-a constructor crashes with TypeError",
+      law: "C4 CLI -a flag ordering, prototype agent rejection, and command splitting",
+      history: {
+        constructed: "-a constructor exits 1 with Invalid agents",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "c4"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  addHasInvalid: false,
+                  addNoTypeError: false,
                 },
               }
             : o,

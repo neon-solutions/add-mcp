@@ -22,9 +22,11 @@ Laws:
   `config.ts` (`saveSelectedAgents`, `getLastSelectedAgents`,
   `saveFindRegistries`, `getFindRegistries`) round-trip cleanly under an
   isolated `XDG_CONFIG_HOME`.
-
-Limits. Excludes known bugs tracked in GitHub issues:
-- #160: quoted command args and path executables with trailing flags.
+- P6, `splitCommand`, `tokenize`, `inferName`, and `buildServerConfig` split
+  path executables from trailing flags and quoted arguments while keeping
+  spaces and dashes inside paths, group leading single/double-quoted arguments
+  with `\"` / `\\` escapes, preserve in-word quotes and unquoted backslashes,
+  and fail loudly on unterminated quotes.
 */
 
 import "./home-sandbox.mjs";
@@ -44,7 +46,9 @@ import {
   isLocalSource,
   isRemoteSource,
   parseSource,
+  splitCommand,
 } from "../src/source-parser.js";
+import { buildServerConfig } from "../src/installer.js";
 import {
   findTemplateVars,
   hasTemplateVars,
@@ -129,8 +133,7 @@ oracleProperty({
     statement:
       "parseSource classifies remote URLs as remote, npm packages as package, and runner invocations as command, always produces a non-empty inferredName, and satisfies isRemoteSource(p) !== isLocalSource(p).",
     authority: "tests/source-parser.test.ts and src/source-parser.ts.",
-    limits:
-      "Excludes path executables with flags and quoted arguments (tracked in issue #160).",
+    limits: "Valid remote URLs, packages, and command strings.",
   },
   histories: {
     arbitrary: sourceArb,
@@ -174,13 +177,24 @@ oracleProperty({
         : P1_STATES.command,
   ],
   driver: async (plan, observe) => {
-    const parsed = parseSource(plan.input);
-    observe("parsed", {
-      type: parsed.type,
-      isRemote: isRemoteSource(parsed),
-      isLocal: isLocalSource(parsed),
-      hasInferredName: parsed.inferredName.trim().length > 0,
-    });
+    try {
+      const parsed = parseSource(plan.input);
+      observe("parsed", {
+        threw: false,
+        type: parsed.type,
+        isRemote: isRemoteSource(parsed),
+        isLocal: isLocalSource(parsed),
+        hasInferredName: parsed.inferredName.trim().length > 0,
+      });
+    } catch {
+      observe("parsed", {
+        threw: true,
+        type: null,
+        isRemote: false,
+        isLocal: false,
+        hasInferredName: false,
+      });
+    }
   },
   timeout: TIMEOUT,
   check: (_plan, trace, expected): Verdict => {
@@ -191,6 +205,7 @@ oracleProperty({
         "P1 parseSource classification",
         actual,
         {
+          threw: false,
           type: expected.expectedType,
           isRemote: expected.expectedRemote,
           isLocal: expected.expectedLocal,
@@ -1612,6 +1627,349 @@ oracleProperty({
                   registries: [
                     { url: "https://registry.example.test/v0/servers" },
                   ],
+                },
+              }
+            : o,
+        ),
+    },
+  ],
+});
+
+// ---------------------------------------------------------------------------
+// P6: splitCommand, tokenize, inferName, and buildServerConfig for paths and quotes
+
+type P6Kind =
+  | "path-only"
+  | "path-with-flags"
+  | "path-with-quoted-arg"
+  | "quoted-args"
+  | "in-word-quotes"
+  | "quoted-path-exe"
+  | "padded-path-flags"
+  | "unterminated-single"
+  | "unterminated-double-path";
+
+interface P6History {
+  readonly kind: P6Kind;
+}
+
+const P6_STATES = {
+  pathOnly: "path with spaces and dashes stays whole",
+  pathFlags: "path target splits off trailing flags and keeps spaces in path",
+  pathQuotedArg: "path target splits off leading quoted argument",
+  quotedArgs: 'single/double quotes and \\" / \\\\ escapes parsed cleanly',
+  inWordQuotes: "in-word quotes and unquoted backslashes stay literal",
+  quotedPathExe: "quoted path executable infers binary name and splits args",
+  unterminatedRejected: "unterminated quote throws with full command",
+} as const;
+
+const P6_CASES: Record<
+  P6Kind,
+  {
+    input: string;
+    threw: boolean;
+    errorFragment?: string;
+    command?: string;
+    args?: string[];
+    inferredName?: string;
+  }
+> = {
+  "path-only": {
+    input: "/Applications/App -Beta/bin/server",
+    threw: false,
+    command: "/Applications/App -Beta/bin/server",
+    args: [],
+    inferredName: "server",
+  },
+  "path-with-flags": {
+    input: '/Applications/My App/bin/server --port 3000 --name "a b"',
+    threw: false,
+    command: "/Applications/My App/bin/server",
+    args: ["--port", "3000", "--name", "a b"],
+    inferredName: "server",
+  },
+  "path-with-quoted-arg": {
+    input: "/opt/My App/server 'a b' --flag",
+    threw: false,
+    command: "/opt/My App/server",
+    args: ["a b", "--flag"],
+    inferredName: "server",
+  },
+  "quoted-args": {
+    input: `npx -y @neon/mcp --label 'a "b" c' --msg "say \\"hi\\" \\\\x" ''`,
+    threw: false,
+    command: "npx",
+    args: [
+      "-y",
+      "@neon/mcp",
+      "--label",
+      'a "b" c',
+      "--msg",
+      'say "hi" \\x',
+      "",
+    ],
+    inferredName: "mcp",
+  },
+  "in-word-quotes": {
+    input: `node C:\\mcp\\server.js --config {"a":1} --msg don't --opt="x"`,
+    threw: false,
+    command: "node",
+    args: [
+      "C:\\mcp\\server.js",
+      "--config",
+      '{"a":1}',
+      "--msg",
+      "don't",
+      '--opt="x"',
+    ],
+    inferredName: "C:\\mcp\\server.js",
+  },
+  "quoted-path-exe": {
+    input: '"/Applications/My App/bin/server" config.json',
+    threw: false,
+    command: "/Applications/My App/bin/server",
+    args: ["config.json"],
+    inferredName: "server",
+  },
+  "padded-path-flags": {
+    input: "  /usr/local/bin/my-server --flag  ",
+    threw: false,
+    command: "/usr/local/bin/my-server",
+    args: ["--flag"],
+    inferredName: "my-server",
+  },
+  "unterminated-single": {
+    input: "npx -y pkg --name 'O Brien",
+    threw: true,
+    errorFragment:
+      "Unterminated ' quote in command: npx -y pkg --name 'O Brien.",
+  },
+  "unterminated-double-path": {
+    input: '/opt/My App/server --dir "/data',
+    threw: true,
+    errorFragment:
+      'Unterminated " quote in command: /opt/My App/server --dir "/data.',
+  },
+};
+
+oracleProperty({
+  id: "P6 splitCommand, inferName, and buildServerConfig handle quoted args, path targets, and unterminated quotes",
+  owns: [
+    "src/source-parser.ts#splitCommand",
+    "src/source-parser.ts#tokenize",
+    "src/source-parser.ts#inferName",
+    "src/installer.ts#buildServerConfig",
+  ],
+  law: {
+    statement:
+      'splitCommand keeps path executables (including spaces and dashes inside path segments) intact up to the first flag or quoted argument, unquotes leading single/double-quoted tokens with \\" and \\\\ escapes, keeps in-word quotes and unquoted backslashes literal, throws on unterminated quotes naming the full command, and agrees with parseSource.inferredName and buildServerConfig.',
+    authority:
+      "tests/installer.test.ts, tests/source-parser.test.ts, and src/source-parser.ts (issue #160).",
+    limits: "Command targets only.",
+  },
+  histories: {
+    arbitrary: fc.record<P6History>({
+      kind: fc.constantFrom(
+        "path-only",
+        "path-with-flags",
+        "path-with-quoted-arg",
+        "quoted-args",
+        "in-word-quotes",
+        "quoted-path-exe",
+        "padded-path-flags",
+        "unterminated-single",
+        "unterminated-double-path",
+      ),
+    }),
+    runs: 27,
+    fixedSeeds: [20261210],
+    bases: 1,
+    states: Object.values(P6_STATES),
+    measured: [],
+    constructed: [
+      {
+        name: "path with spaces and dash segment stays whole",
+        enters: [P6_STATES.pathOnly],
+        build: () => ({ kind: "path-only" }),
+      },
+      {
+        name: "path with spaces splits off trailing flags and quoted arg",
+        enters: [P6_STATES.pathFlags],
+        build: () => ({ kind: "path-with-flags" }),
+      },
+      {
+        name: "path splits off leading single-quoted arg",
+        enters: [P6_STATES.pathQuotedArg],
+        build: () => ({ kind: "path-with-quoted-arg" }),
+      },
+      {
+        name: "quoted args with single quotes, escapes, and empty quotes",
+        enters: [P6_STATES.quotedArgs],
+        build: () => ({ kind: "quoted-args" }),
+      },
+      {
+        name: "in-word quotes and unquoted Windows backslashes stay literal",
+        enters: [P6_STATES.inWordQuotes],
+        build: () => ({ kind: "in-word-quotes" }),
+      },
+      {
+        name: "quoted path executable infers binary name and splits args",
+        enters: [P6_STATES.quotedPathExe],
+        build: () => ({ kind: "quoted-path-exe" }),
+      },
+      {
+        name: "whitespace-padded path with flags trims cleanly",
+        enters: [P6_STATES.pathFlags],
+        build: () => ({ kind: "padded-path-flags" }),
+      },
+      {
+        name: "unterminated single quote throws with command",
+        enters: [P6_STATES.unterminatedRejected],
+        build: () => ({ kind: "unterminated-single" }),
+      },
+      {
+        name: "unterminated double quote after path throws with full command",
+        enters: [P6_STATES.unterminatedRejected],
+        build: () => ({ kind: "unterminated-double-path" }),
+      },
+    ],
+  },
+  resolve: (h) => h,
+  model: (h) => {
+    const spec = P6_CASES[h.kind];
+    if (spec.threw) {
+      return {
+        splitThrew: true,
+        parseThrew: true,
+        errorMatches: true,
+        command: null,
+        args: null,
+        inferredName: null,
+        builtCommand: null,
+        builtArgs: null,
+      };
+    }
+    return {
+      splitThrew: false,
+      parseThrew: false,
+      errorMatches: true,
+      command: spec.command,
+      args: spec.args,
+      inferredName: spec.inferredName,
+      builtCommand: spec.command,
+      builtArgs: [...(spec.args ?? []), "--extra"],
+    };
+  },
+  reached: (h) => {
+    switch (h.kind) {
+      case "path-only":
+        return [P6_STATES.pathOnly];
+      case "path-with-flags":
+      case "padded-path-flags":
+        return [P6_STATES.pathFlags];
+      case "path-with-quoted-arg":
+        return [P6_STATES.pathQuotedArg];
+      case "quoted-args":
+        return [P6_STATES.quotedArgs];
+      case "in-word-quotes":
+        return [P6_STATES.inWordQuotes];
+      case "quoted-path-exe":
+        return [P6_STATES.quotedPathExe];
+      case "unterminated-single":
+      case "unterminated-double-path":
+        return [P6_STATES.unterminatedRejected];
+    }
+  },
+  driver: async (plan, observe) => {
+    const spec = P6_CASES[plan.kind];
+    let splitThrew = false;
+    let splitErr = "";
+    let splitRes: { command: string; args: string[] } | undefined;
+    try {
+      splitRes = splitCommand(spec.input);
+    } catch (err) {
+      splitThrew = true;
+      splitErr = err instanceof Error ? err.message : String(err);
+    }
+
+    let parseThrew = false;
+    let parseErr = "";
+    let parsed: ReturnType<typeof parseSource> | undefined;
+    let built: ReturnType<typeof buildServerConfig> | undefined;
+    try {
+      parsed = parseSource(spec.input);
+      built = buildServerConfig(parsed, { args: ["--extra"] });
+    } catch (err) {
+      parseThrew = true;
+      parseErr = err instanceof Error ? err.message : String(err);
+    }
+
+    const errorMatches = spec.threw
+      ? splitErr.includes(spec.errorFragment ?? "") &&
+        parseErr.includes(spec.errorFragment ?? "")
+      : !splitThrew && !parseThrew;
+
+    observe("p6", {
+      splitThrew,
+      parseThrew,
+      errorMatches,
+      command: splitRes?.command ?? null,
+      args: splitRes?.args ?? null,
+      inferredName: parsed?.inferredName ?? null,
+      builtCommand: built?.command ?? null,
+      builtArgs: built?.args ?? null,
+    });
+  },
+  timeout: TIMEOUT,
+  check: (_plan, trace, expected): Verdict => {
+    const actual = trace.find((o) => o.checkpoint === "p6")?.value;
+    return (
+      differs(
+        "splitCommand and buildServerConfig",
+        "P6 command target splitting and quote handling",
+        actual,
+        expected,
+        "Command splitting, inferredName, or buildServerConfig disagreed with model",
+      ) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "path target with flags keeps flags inside command",
+      law: "P6 command target splitting and quote handling",
+      history: {
+        constructed:
+          "path with spaces splits off trailing flags and quoted arg",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "p6"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  command:
+                    '/Applications/My App/bin/server --port 3000 --name "a b"',
+                  args: [],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "unterminated quote accepted silently",
+      law: "P6 command target splitting and quote handling",
+      history: { constructed: "unterminated single quote throws with command" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "p6"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  splitThrew: false,
+                  parseThrew: false,
+                  errorMatches: false,
                 },
               }
             : o,

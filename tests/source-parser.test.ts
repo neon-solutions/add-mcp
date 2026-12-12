@@ -196,6 +196,24 @@ test("Command - absolute path with trailing slash binary", () => {
   assert.strictEqual(result.inferredName, "HopperMCPServer");
 });
 
+test("Command - path with trailing flags infers the binary name", () => {
+  const result = parseSource("/usr/local/bin/my-server --flag");
+  assert.strictEqual(result.type, "command");
+  assert.strictEqual(result.value, "/usr/local/bin/my-server --flag");
+  assert.strictEqual(result.inferredName, "my-server");
+});
+
+test("Command - quoted path executable infers the binary name", () => {
+  const result = parseSource('"/Applications/My App/bin/server" --stdio');
+  assert.strictEqual(result.type, "command");
+  assert.strictEqual(result.inferredName, "server");
+});
+
+test("Command - quoted leading argument does not become the name", () => {
+  const result = parseSource("npx 'mcp-server-github' --name 'a b'");
+  assert.strictEqual(result.inferredName, "github");
+});
+
 // Helper function tests
 test("isRemoteSource - remote URL returns true", () => {
   const parsed = parseSource("https://example.com/mcp");

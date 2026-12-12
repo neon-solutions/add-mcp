@@ -29,7 +29,7 @@ import {
   getNestedValue,
   rewriteJsoncAsJson,
 } from "./formats/index.js";
-import { looksLikePath } from "./source-parser.js";
+import { splitCommand } from "./source-parser.js";
 import { resolveOpenCodeUpsertKey } from "./opencode-config.js";
 import {
   applyFieldSupport,
@@ -141,21 +141,7 @@ export function buildServerConfig(
   }
 
   if (parsed.type === "command") {
-    let command: string;
-    let parsedArgs: string[];
-
-    if (looksLikePath(parsed.value)) {
-      // Path-like targets (e.g. "/Applications/My App/bin/server") are kept
-      // intact as a single executable path. Spaces inside the path are not
-      // treated as argument separators. Use --args to pass arguments.
-      command = parsed.value;
-      parsedArgs = [];
-    } else {
-      const parts = parsed.value.split(/\s+/);
-      command = parts[0]!;
-      parsedArgs = parts.slice(1);
-    }
-
+    const { command, args: parsedArgs } = splitCommand(parsed.value);
     const args = [...parsedArgs, ...(options.args ?? [])];
     const config: McpServerConfig = {
       command,

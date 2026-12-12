@@ -356,6 +356,152 @@ test("buildServerConfig - Windows path with spaces", () => {
   assert.deepStrictEqual(config.args, []);
 });
 
+test("buildServerConfig - path target splits off trailing flags", () => {
+  const config = buildServerConfig(parseSource("/usr/local/bin/my-mcp --flag"));
+
+  assert.strictEqual(config.command, "/usr/local/bin/my-mcp");
+  assert.deepStrictEqual(config.args, ["--flag"]);
+});
+
+test("buildServerConfig - path with spaces keeps the path before its flags", () => {
+  const config = buildServerConfig(
+    parseSource('/Applications/My App/bin/server --port 3000 --name "a b"'),
+  );
+
+  assert.strictEqual(config.command, "/Applications/My App/bin/server");
+  assert.deepStrictEqual(config.args, ["--port", "3000", "--name", "a b"]);
+});
+
+test("buildServerConfig - path with a dash between words stays one command", () => {
+  const config = buildServerConfig(
+    parseSource("/Applications/My App - Beta/bin/server"),
+  );
+
+  assert.strictEqual(config.command, "/Applications/My App - Beta/bin/server");
+  assert.deepStrictEqual(config.args, []);
+});
+
+test("buildServerConfig - dash words with a path separator stay in the path", () => {
+  for (const path of [
+    "/Applications/App -Beta/bin/server",
+    "/opt/My App -2/server",
+  ]) {
+    const config = buildServerConfig(parseSource(path));
+    assert.strictEqual(config.command, path);
+    assert.deepStrictEqual(config.args, []);
+  }
+});
+
+test("buildServerConfig - path flag with a path value splits", () => {
+  const config = buildServerConfig(
+    parseSource("/opt/My App/server --config=/etc/my app.json -v"),
+  );
+
+  assert.strictEqual(config.command, "/opt/My App/server");
+  assert.deepStrictEqual(config.args, ["--config=/etc/my", "app.json", "-v"]);
+});
+
+test("buildServerConfig - Windows path splits off trailing flags", () => {
+  const config = buildServerConfig(
+    parseSource("C:\\Program Files\\My App\\server.exe --stdio"),
+  );
+
+  assert.strictEqual(config.command, "C:\\Program Files\\My App\\server.exe");
+  assert.deepStrictEqual(config.args, ["--stdio"]);
+});
+
+test("buildServerConfig - quoted path executable with args", () => {
+  const config = buildServerConfig(
+    parseSource('"/Applications/My App/bin/server" config.json'),
+  );
+
+  assert.strictEqual(config.command, "/Applications/My App/bin/server");
+  assert.deepStrictEqual(config.args, ["config.json"]);
+});
+
+test("buildServerConfig - double-quoted argument stays one argument", () => {
+  const config = buildServerConfig(
+    parseSource('npx -y @neon/mcp --token "a b"'),
+  );
+
+  assert.strictEqual(config.command, "npx");
+  assert.deepStrictEqual(config.args, ["-y", "@neon/mcp", "--token", "a b"]);
+});
+
+test("buildServerConfig - single quotes and escapes", () => {
+  const config = buildServerConfig(
+    parseSource(`node server.js --name 'a "b" c' --msg "say \\"hi\\"" ''`),
+  );
+
+  assert.strictEqual(config.command, "node");
+  assert.deepStrictEqual(config.args, [
+    "server.js",
+    "--name",
+    'a "b" c',
+    "--msg",
+    'say "hi"',
+    "",
+  ]);
+});
+
+test("buildServerConfig - quotes inside a word stay literal", () => {
+  const config = buildServerConfig(
+    parseSource(`node server.js --config {"a":1} --msg don't --opt="x"`),
+  );
+
+  assert.strictEqual(config.command, "node");
+  assert.deepStrictEqual(config.args, [
+    "server.js",
+    "--config",
+    '{"a":1}',
+    "--msg",
+    "don't",
+    '--opt="x"',
+  ]);
+});
+
+test("buildServerConfig - path target with a quoted argument", () => {
+  for (const [target, command, args] of [
+    [
+      '/usr/local/bin/server "hello world"',
+      "/usr/local/bin/server",
+      ["hello world"],
+    ],
+    [
+      '/usr/local/bin/server "hello --world"',
+      "/usr/local/bin/server",
+      ["hello --world"],
+    ],
+    [
+      "/opt/My App/server 'a b' --flag",
+      "/opt/My App/server",
+      ["a b", "--flag"],
+    ],
+  ] as const) {
+    const config = buildServerConfig(parseSource(target));
+    assert.strictEqual(config.command, command);
+    assert.deepStrictEqual(config.args, args);
+  }
+});
+
+test("buildServerConfig - backslashes outside quotes stay literal", () => {
+  const config = buildServerConfig(parseSource("node C:\\mcp\\server.js"));
+
+  assert.strictEqual(config.command, "node");
+  assert.deepStrictEqual(config.args, ["C:\\mcp\\server.js"]);
+});
+
+test("parseSource - unterminated quote fails with the command", () => {
+  assert.throws(
+    () => parseSource("npx -y pkg --name 'O Brien"),
+    /Unterminated ' quote in command: npx -y pkg --name 'O Brien\./,
+  );
+  assert.throws(
+    () => parseSource('/opt/My App/server --dir "/data'),
+    /Unterminated " quote in command: \/opt\/My App\/server --dir "\/data\./,
+  );
+});
+
 test("buildServerConfig - remote source ignores env", () => {
   const parsed = parseSource("https://mcp.example.com/api");
   const config = buildServerConfig(parsed, {

@@ -4948,6 +4948,202 @@ test("E2E CLI: OpenCode lists a V1 server named toString", () => {
   assert.match(output, /https:\/\/to-string\.example\.com\/mcp/);
 });
 
+// ── option and command target parsing ───────────────────────────────────
+
+test("remove: -a before the server name filters agents", () => {
+  const homeDir = createTempDir();
+  const projectDir = createTempDir();
+
+  const cursorConfigPath = join(projectDir, ".cursor", "mcp.json");
+  mkdirSync(dirname(cursorConfigPath), { recursive: true });
+  writeFileSync(
+    cursorConfigPath,
+    JSON.stringify({
+      mcpServers: { neon: { url: "https://mcp.neon.tech/mcp" } },
+    }),
+  );
+  const claudeConfigPath = join(projectDir, ".mcp.json");
+  writeFileSync(
+    claudeConfigPath,
+    JSON.stringify({
+      mcpServers: { neon: { url: "https://mcp.neon.tech/mcp" } },
+    }),
+  );
+
+  const result = runCli(
+    ["remove", "-a", "cursor", "neon", "-y"],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+
+  const cursorConfig = JSON.parse(readFileSync(cursorConfigPath, "utf-8"));
+  assert.strictEqual(cursorConfig.mcpServers.neon, undefined);
+  const claudeConfig = JSON.parse(readFileSync(claudeConfigPath, "utf-8"));
+  assert.ok(claudeConfig.mcpServers.neon, "claude-code entry must stay");
+});
+
+test("E2E CLI: find -a before the keyword installs to that agent", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const result = runCli(
+    ["find", "-a", "cursor", "neon", "-y"],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+
+  const cursorConfig = JSON.parse(
+    readFileSync(join(projectDir, ".cursor", "mcp.json"), "utf-8"),
+  ) as { mcpServers?: Record<string, { url?: string }> };
+  assert.ok(
+    Object.values(cursorConfig.mcpServers ?? {}).some(
+      (server) => server.url === "https://mcp.neon.tech/mcp",
+    ),
+    "Neon remote should be installed to Cursor",
+  );
+});
+
+test("E2E CLI: find --approve-tool before the keyword takes one tool", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const result = runCli(
+    [
+      "find",
+      "--auto-approve",
+      "--approve-tool",
+      "run_sql",
+      "neon",
+      "-a",
+      "codex",
+      "-y",
+      "--name",
+      "neon",
+    ],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+
+  const saved = TOML.parse(
+    readFileSync(join(projectDir, ".codex", "config.toml"), "utf-8"),
+  ) as { mcp_servers: Record<string, { tools?: Record<string, unknown> }> };
+  assert.deepStrictEqual(saved.mcp_servers.neon?.tools, {
+    run_sql: { approval_mode: "approve" },
+  });
+});
+
+test("E2E CLI: -a with an Object.prototype name is an invalid agent", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const install = runCli(
+    ["https://mcp.example.com/mcp", "-a", "constructor", "-y"],
+    projectDir,
+    homeDir,
+  );
+  const installOutput = `${install.stdout}\n${install.stderr}`;
+  assert.strictEqual(install.status, 1, installOutput);
+  assert.match(installOutput, /Invalid agents: constructor/);
+  assert.doesNotMatch(installOutput, /TypeError/);
+
+  const list = runCli(["list", "-a", "toString"], projectDir, homeDir);
+  const listOutput = `${list.stdout}\n${list.stderr}`;
+  assert.strictEqual(list.status, 1, listOutput);
+  assert.match(listOutput, /Invalid agents: toString/);
+  assert.doesNotMatch(listOutput, /undefined/);
+});
+
+test("E2E CLI: quoted arguments in a command target stay whole", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const result = runCli(
+    ['npx -y @neon/mcp --label "a b"', "-a", "cursor", "-y", "--name", "neon"],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+
+  const config = JSON.parse(
+    readFileSync(join(projectDir, ".cursor", "mcp.json"), "utf-8"),
+  );
+  assert.deepStrictEqual(config.mcpServers.neon, {
+    command: "npx",
+    args: ["-y", "@neon/mcp", "--label", "a b"],
+  });
+});
+
+test("E2E CLI: path target with flags splits the executable from its args", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const result = runCli(
+    ["/usr/local/bin/my-server --flag", "-a", "cursor", "-y"],
+    projectDir,
+    homeDir,
+  );
+  assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+
+  const config = JSON.parse(
+    readFileSync(join(projectDir, ".cursor", "mcp.json"), "utf-8"),
+  );
+  assert.deepStrictEqual(config.mcpServers["my-server"], {
+    command: "/usr/local/bin/my-server",
+    args: ["--flag"],
+  });
+});
+
+test("E2E CLI: quotes inside words and quoted path arguments", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  for (const [target, name] of [
+    [`node server.js --config {"a":1} --msg don't`, "json"],
+    ['/usr/local/bin/server "hello --world"', "path"],
+  ]) {
+    const result = runCli(
+      [target!, "-a", "cursor", "-y", "--name", name!],
+      projectDir,
+      homeDir,
+    );
+    assert.strictEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  }
+
+  const config = JSON.parse(
+    readFileSync(join(projectDir, ".cursor", "mcp.json"), "utf-8"),
+  );
+  assert.deepStrictEqual(config.mcpServers.json, {
+    command: "node",
+    args: ["server.js", "--config", '{"a":1}', "--msg", "don't"],
+  });
+  assert.deepStrictEqual(config.mcpServers.path, {
+    command: "/usr/local/bin/server",
+    args: ["hello --world"],
+  });
+});
+
+test("E2E CLI: unterminated quote in a command target fails before writing", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+
+  const result = runCli(
+    ["npx -y pkg --name 'O Brien", "-a", "cursor", "-y"],
+    projectDir,
+    homeDir,
+  );
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.strictEqual(result.status, 1, output);
+  assert.match(output, /Unterminated ' quote in command/);
+  assert.doesNotMatch(output, /at parseSource|Error:/);
+  assert.strictEqual(
+    existsSync(join(projectDir, ".cursor", "mcp.json")),
+    false,
+  );
+});
+
 cleanup();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
