@@ -109,9 +109,8 @@ Each agent's native shape, stated from the e2e tests that assert it rather
 than from `transformConfig`. `headers` and `env` are the canonical
 `McpServerConfig` names (SDK reference), which an agent keeps unless its
 schema renames them. tests/e2e/install.test.ts asserts the renames: Codex
-`http_headers` (line 835), Goose `envs` (line 514), OpenCode `environment`
-(line 318), Kilo Code `environment` (line 1509), and fx `environment` (line
-1818). fx refuses a literal Authorization header (CHANGELOG 2.2.0) and alone
+`http_headers` (also CHANGELOG 1.2.1), Goose `envs`, OpenCode and Kilo Code
+`environment`, and fx `environment`. fx refuses a literal Authorization header (CHANGELOG 2.2.0) and alone
 carries `bearer_token_env` (CHANGELOG 2.3.0). A `Record` over `AgentType`
 makes a new agent fail to typecheck until its shape is stated.
 */
@@ -547,7 +546,7 @@ oracleProperty({
     statement:
       "For every supported agent and every transport in its supportedTransports, upserting two servers, updating one, and removing it twice succeeds, preserves the sibling server, lists each server's extra headers (remote) or env (stdio) deep-equal at the agent's native key, computes canonical identities via extractServerIdentity, and returns removed: true then removed: false. Every agent except fx keeps a literal Authorization header in any letter case; fx refuses it (success: false, config bytes unchanged) unless bearerTokenEnv is set, when fx omits the header and writes bearer_token_env. On fx without bearerTokenEnv, both upserts of the server carrying the header fail, the sibling still installs, and both removes succeed with removed: false.",
     authority:
-      'README.md agent table, capability-gated fields table, and "When `--bearer-token-env` and `--header Authorization` are both set, fx omits the Authorization header and writes `bearer_token_env`. Other agents keep the header."; web/content/docs/03-sdk/01-reference.mdx SDK contract, including "removeServer ... Succeeds (with `removed: false`) when the config or entry doesn\'t exist."; tests/installer.test.ts "fx drops Authorization when bearerTokenEnv is set; Cursor keeps the shared header object intact" (lowercase authorization); CHANGELOG 2.2.0, 2.3.0, and 2.8.0; tests/e2e/install.test.ts native env and header keys. Decision by Andre Landgraf (GitHub andrelandgraf), 2026-08-23: add-mcp refuses to write a literal Authorization header into ~/.fx/mcp.json and other agents in the same run still receive it (#105). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-08-23: when bearerTokenEnv is set, fx omits the Authorization header and writes bearer_token_env; other agents keep the header; Authorization-only on fx still fails (#106).',
+      'README.md agent table, capability-gated fields table, and "When `--bearer-token-env` and `--header Authorization` are both set, fx omits the Authorization header and writes `bearer_token_env`. Other agents keep the header."; web/content/docs/03-sdk/01-reference.mdx SDK contract, including "removeServer ... Succeeds (with `removed: false`) when the config or entry doesn\'t exist."; tests/installer.test.ts "fx drops Authorization when bearerTokenEnv is set; Cursor keeps the shared header object intact" (lowercase authorization); CHANGELOG 1.2.1, 2.2.0, 2.3.0, and 2.8.0; tests/e2e/install.test.ts native env and header keys. Decision by Andre Landgraf (GitHub andrelandgraf), 2026-08-23: add-mcp refuses to write a literal Authorization header into ~/.fx/mcp.json and other agents in the same run still receive it (#105). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-08-23: when bearerTokenEnv is set, fx omits the Authorization header and writes bearer_token_env; other agents keep the header; Authorization-only on fx still fails (#106).',
     limits:
       "Uses project scope for project-capable agents and global scope for global-only agents. Authorization and bearerTokenEnv are generated on remote transports only, and the literal Authorization header on the first server and its update only. An empty extras map and a missing extras key are accepted as the same.",
   },
