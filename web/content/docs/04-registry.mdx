@@ -50,14 +50,14 @@ The registry is generated from [integrations.sh](https://integrations.sh) and re
 
 ## Adding a custom registry
 
-Any server that implements the registry API can be used. The CLI sends a `GET` request to the configured `url` with these query parameters:
+Any server that implements the registry API can be used. The CLI sends a `GET` request to the configured `url` with these query parameters. `search` and `source` are sent only when the user passes a keyword:
 
-| Parameter | Value                                  |
-| --------- | -------------------------------------- |
-| `search`  | The user's search keyword (lowercased) |
-| `version` | `latest`                               |
-| `limit`   | `100`                                  |
-| `source`  | `cli`                                  |
+| Parameter | Value                                           |
+| --------- | ----------------------------------------------- |
+| `version` | `latest`                                        |
+| `limit`   | `100`                                           |
+| `search`  | The user's search keyword (trimmed, lowercased) |
+| `source`  | `cli`                                           |
 
 The endpoint must return JSON in this shape:
 
