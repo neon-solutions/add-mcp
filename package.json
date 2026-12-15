@@ -91,8 +91,8 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@tanstack/eslint-plugin-oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc",
-    "@tanstack/oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@fee6439cfb5a4c221d5d3a665ef14a80fb2c44dc",
+    "@tanstack/eslint-plugin-oracles": "0.0.1",
+    "@tanstack/oracles": "0.0.7",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.10.0",
     "@typescript-eslint/parser": "^8",
