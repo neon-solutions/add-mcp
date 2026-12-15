@@ -5124,6 +5124,27 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.callerrating/mcp",
+      "title": "Callerrating",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/callerrating.com/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/callerrating.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://callerrating.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "com.caloriegptapp/mcp",
       "title": "Calorie Tracker",
       "description": "Calorie GPT is a calorie and meal tracking service that uses AI to estimate nutrition from food photos and track logged meals. Its web app also presents a Nutrition Tracker MCP server for accessing meal-related tools.",
@@ -8480,6 +8501,111 @@
   {
     "server": {
       "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "es.dialo/mcp",
+      "title": "Dialo",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/dialo.es/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/dialo.es"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://dialo.es/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "fi.dialo/mcp",
+      "title": "Dialo",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/dialo.fi/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/dialo.fi"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://dialo.fi/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "lt.dialo/mcp",
+      "title": "Dialo",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/dialo.lt/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/dialo.lt"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://dialo.lt/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "lv.dialo/mcp",
+      "title": "Dialo",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/dialo.lv/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/dialo.lv"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://dialo.lv/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "pt.dialo/mcp",
+      "title": "Dialo",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/dialo.pt/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/dialo.pt"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://dialo.pt/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
       "name": "sk.dialo/mcp",
       "title": "Dialo",
       "description": "Exposes mcp, http for this service.",
@@ -10805,6 +10931,27 @@
         {
           "type": "streamable-http",
           "url": "https://mcp-ai-assistant-azk8s.connectedpdf.com/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "be.dialo.fr/mcp",
+      "title": "Fr",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/fr.dialo.be/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/fr.dialo.be"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://fr.dialo.be/mcp"
         }
       ]
     }
@@ -19654,6 +19801,27 @@
         {
           "type": "streamable-http",
           "url": "https://nightmail.dev/mcp"
+        }
+      ]
+    }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "be.dialo.nl/mcp",
+      "title": "Nl",
+      "description": "Exposes mcp, http for this service.",
+      "version": "1.0.0",
+      "websiteUrl": "https://integrations.sh/nl.dialo.be/mcp-server/",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/nl.dialo.be"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://nl.dialo.be/mcp"
         }
       ]
     }
@@ -31236,27 +31404,6 @@
         {
           "type": "streamable-http",
           "url": "https://bixby.prod.walmart.com/v1/client/oai/tenant/walmart-us/mcp"
-        }
-      ]
-    }
-  },
-  {
-    "server": {
-      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-      "name": "com.wander/mcp",
-      "title": "Wander",
-      "description": "Wander is a hospitality company that offers luxury smart vacation-home bookings and software for property operators under the WanderOS brand. Its public website includes booking information, help content, and AI-friendly markdown property data.",
-      "version": "1.0.0",
-      "websiteUrl": "https://wander.com/llms.txt",
-      "icons": [
-        {
-          "src": "https://integrations.sh/logo/wander.com"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "sse",
-          "url": "https://wander.com/mcp"
         }
       ]
     }
