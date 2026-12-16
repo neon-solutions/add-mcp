@@ -5,7 +5,7 @@ description: Every coding agent add-mcp can install MCP servers to, with config 
 
 MCP servers can be installed to any of these agents. Project paths are relative to your working directory; agents without a project path are global-only. Global paths below show macOS defaults unless an override is noted; see the platform and environment notes below.
 
-Verified against add-mcp **2.6.1** on **2026-11-16**: [agent configuration source](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/src/agents.ts), [agent identifiers and aliases](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/src/types.ts), and [release changelog](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/CHANGELOG.md).
+Verified against add-mcp **2.8.0** on **2026-12-14**: [agent configuration source](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/agents.ts), [agent identifiers and aliases](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/types.ts), and [release changelog](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/CHANGELOG.md).
 
 | Agent                  | `--agent`            | Project path                                                                  | Global path                                                                                                     |
 | ---------------------- | -------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -53,7 +53,7 @@ Verified against add-mcp **2.6.1** on **2026-11-16**: [agent configuration sourc
 
 ## Transports
 
-All listed agents accept stdio, HTTP, and SSE installs through add-mcp **except Claude Desktop**, whose config file supports stdio only. Add Claude Desktop remote servers through **Settings → Connectors** in the app instead. A remote CLI install skips Claude Desktop with a warning when `--all` or `--yes` picks the agents, and fails before writing when you name it with `-a claude-desktop` or select it in the prompt. `upsertServer` and `installServer` return `success: false` for it, and `add-mcp sync` lists it under skipped.
+All listed agents accept stdio, HTTP, and SSE installs through add-mcp **except Claude Desktop**, whose config file supports stdio only. Add Claude Desktop remote servers through **Settings → Connectors** in the app instead. A remote CLI install that selects Claude Desktop fails unless `--all` is set, in which case it is skipped with a warning.
 
 ## Aliases
 
@@ -73,7 +73,7 @@ All listed agents accept stdio, HTTP, and SSE installs through add-mcp **except 
 | `mastra`             | `mastracode`    |
 | `pi-agent`           | `pi`            |
 
-These aliases work with the CLI’s `--agent` flag. SDK `upsertServer` and `removeServer` require canonical identifiers instead ([SDK source](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/src/lib.ts)).
+These aliases work with the CLI’s `--agent` flag. SDK `upsertServer` and `removeServer` require canonical identifiers instead ([SDK source](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/lib.ts)).
 
 ## Troubleshooting
 
@@ -93,12 +93,14 @@ Junie CLI and the Junie JetBrains IDE plugin read the same `mcp.json`. The IDE p
 
 Hermes Agent keeps MCP servers under `mcp_servers` in the same `config.yaml` as its other settings; add-mcp edits only that entry and keeps the file's comments. add-mcp follows the `active_profile` file under the Hermes root, including a custom `HERMES_HOME`, and writes `profiles/<name>/config.yaml` for a non-default profile. Empty or `default` selections use the root config; a root already directly under `profiles/` is used as-is. A running session picks the change up after `/reload-mcp`.
 
-Goose and Hermes YAML parse errors report the file, line, column, and error code without quoting file contents. YAML warnings are suppressed in 2.6.1.
+Goose keeps its own `builtin`, `platform`, and `frontend` extensions (such as `developer` and `memory`) in the same `extensions` map. `list` and `sync` skip them, `remove` leaves them in place, and installing a server under one of their names fails.
+
+Goose and Hermes YAML parse errors report the file, line, column, and error code without quoting file contents. YAML warnings are not printed.
 
 fx reads MCP servers only from `~/.fx/mcp.json`. A project file cannot add a server. A running session applies the change with `/mcp reload`.
 
 OpenClaw keeps MCP servers under `mcp.servers` in `openclaw.json`, next to its other settings; add-mcp edits only that entry. OpenClaw parses JSON5. add-mcp edits files with comments and trailing commas, and refuses JSON5-only syntax such as unquoted keys or single quotes, leaving the file unchanged. In a config split with `$include`, add-mcp edits only the main file. A running Gateway applies `mcp` changes without a restart unless `gateway.reload.mode` is `off`.
 
-OpenCode keeps the shape already in the file: `mcp.<name>` on a V1 or empty config, `mcp.servers.<name>` when that native map is already there. In a mixed file, a native entry wins over a legacy entry with the same name. Adding a new name to a mixed file normally writes V1; names that collide with `mcp.servers` or `mcp.timeout` settings use the native map when available. Renames keep the existing map unless the destination collides with those settings ([OpenCode resolver](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/src/opencode-config.ts)).
+OpenCode keeps the shape already in the file: `mcp.<name>` on a V1 or empty config, `mcp.servers.<name>` when that native map is already there. In a mixed file, a native entry wins over a legacy entry with the same name. Adding a new name to a mixed file normally writes V1; names that collide with `mcp.servers` or `mcp.timeout` settings use the native map when available. Renames keep the existing map unless the destination collides with those settings ([OpenCode resolver](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/opencode-config.ts)).
 
 GitHub Copilot CLI project installs write `.mcp.json`. If `.mcp.json` is absent, an existing `.github/mcp.json` is reused. Copilot CLI does not read `.vscode/mcp.json` (that path is the VS Code agent). Entries left in `.vscode/mcp.json` from older Copilot CLI installs stay there for VS Code; rerun with `--agent github-copilot-cli` to write the CLI path. `.mcp.json` is shared with Claude Code: removing a server from either agent removes it for both. add-mcp will not create `.mcp.json` when `.github/mcp.json` already exists, because Copilot CLI would then ignore the GitHub file. Merge those servers into `.mcp.json` under `mcpServers` first. Copilot writes replace the file with strict JSON, so comments in that file are dropped (including global `~/.copilot/mcp-config.json`). Copilot CLI loads a project file only after the folder is trusted; confirm with `copilot mcp list --json`.

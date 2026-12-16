@@ -22,7 +22,7 @@ npx add-mcp sync -y
 npx add-mcp sync -g -y
 ```
 
-Unreadable config files are reported and skipped for every agent sharing that file; the command exits nonzero. Sync also refuses to overwrite a different OpenCode server already using the destination name ([release changelog](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/CHANGELOG.md)).
+Unreadable config files are reported and skipped for every agent sharing that file; the command exits nonzero. A rename or addition onto a name that already holds a different server, on any agent, is listed under "Skipped (name collisions)" and not written; the rest of the plan still runs and the command exits 1. A server added under a renamed server's old name is kept ([release changelog](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/CHANGELOG.md)).
 
 ## Options
 

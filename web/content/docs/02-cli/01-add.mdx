@@ -9,7 +9,7 @@ The implicit default command (not a literal `add` subcommand). Pass a remote URL
 npx add-mcp <url | package | "command"> [options]
 ```
 
-Reinstalling under an existing server name replaces that server’s entire entry; omitted fields do not survive. Other servers and config sections are preserved ([2.0.0 changelog](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/CHANGELOG.md)).
+Reinstalling under an existing server name replaces that server’s entire entry; omitted fields do not survive. Other servers and config sections are preserved ([2.0.0 changelog](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/CHANGELOG.md)).
 
 ## Examples
 
@@ -70,7 +70,7 @@ npx add-mcp https://mcp.example.com/mcp -g -a claude-code -y
 | `--all`                     | Install to all agents                                                                                   |
 | `--gitignore`               | Add generated config files to `.gitignore`                                                              |
 
-Options match the [2.6.1 CLI source](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/src/index.ts). Use `--help` for help; `-h` is the header shorthand.
+Options match the [2.8.0 CLI source](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/index.ts). Use `--help` for help; `-h` is the header shorthand.
 
 ## Transports
 
@@ -79,9 +79,9 @@ Options match the [2.6.1 CLI source](https://github.com/neon-solutions/add-mcp/b
 | **HTTP**  | `--transport http` | Streamable HTTP (default)                             |
 | **SSE**   | `--transport sse`  | Server-Sent Events (deprecated by MCP but still used) |
 
-Local servers (npm packages, commands) always use **stdio** transport. add-mcp maps the transport into each agent’s native shape: Cursor remote entries omit `type`, while OpenCode uses `local` or `remote` ([agent transforms](https://github.com/neon-solutions/add-mcp/blob/v2.6.1/src/agents.ts)).
+Local servers (npm packages, commands) always use **stdio** transport. add-mcp maps the transport into each agent’s native shape: Cursor remote entries omit `type`, while OpenCode uses `local` or `remote` ([agent transforms](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/agents.ts)).
 
-Claude Desktop accepts only stdio through its config file; add remote servers through the app’s Settings → Connectors instead. If an agent you name with `-a` or select in the prompt cannot accept the transport, the CLI fails before installing. When `--all` or `-y` picks the agents, it warns and skips unsupported agents instead.
+Claude Desktop accepts only stdio through its config file; add remote servers through the app’s Settings → Connectors instead. If a selected agent cannot accept the transport, the CLI fails before installing. With `--all`, it warns and skips unsupported agents instead.
 
 ## Capability-gated fields
 
