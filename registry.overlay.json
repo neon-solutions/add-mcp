@@ -417,5 +417,21 @@
         }
       ]
     }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.getfloo/mcp",
+      "title": "Floo",
+      "description": "Floo - build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP. Sign in with OAuth in the agent after install, or use a Floo API key as a Bearer token.",
+      "version": "1.0.0",
+      "websiteUrl": "https://getfloo.com/docs/guides/mcp",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://api.getfloo.com/mcp"
+        }
+      ]
+    }
   }
 ]
