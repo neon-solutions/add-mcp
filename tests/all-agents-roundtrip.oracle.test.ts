@@ -7,20 +7,29 @@ Laws:
   For every agent in `getAgentTypes()` and every transport in
   `agent.supportedTransports`, installing two servers, reading them back via
   `listInstalledServers`, updating one, and removing it twice preserves the
-  sibling server and extra headers/env values, computes the canonical `identity`,
-  and returns `removed: true` on the first remove and `removed: false` on the
-  second.
+  sibling server, lists extra headers (remote) or env (stdio) deep-equal at the
+  agent's native key (`http_headers` on Codex, `envs` on Goose, `environment`
+  on OpenCode, Kilo Code, and fx, `headers` and `env` elsewhere), computes the
+  canonical `identity`, and returns `removed: true` on the first remove and
+  `removed: false` on the second. Every agent except fx keeps a literal
+  `Authorization` header in any letter case. fx refuses it, leaving its config
+  bytes unchanged, unless `bearerTokenEnv` is set; then fx omits the header and
+  writes `bearer_token_env`. So on fx without `bearerTokenEnv`, both upserts
+  of the server carrying the header fail, the sibling still installs, and both
+  removes succeed with `removed: false`.
 - A2, GitHub Copilot CLI preserves bare-root and `mcpServers` project config
   layouts (including UTF-8 BOM-prefixed and comment-only files) without losing
   existing server configs, rewrites JSONC to strict JSON without BOM, and
   refuses malformed `.mcp.json` such as a lone `}` without changing bytes.
 - A3, Claude Code `autoApproveTools` merges permissions into
-  `.claude/settings.local.json` idempotently while keeping unrelated settings,
-  and refuses malformed or non-object settings without touching either file.
+  `.claude/settings.local.json` idempotently while keeping unrelated settings
+  (an empty list writes the all-tools rule `mcp__<server>`), and refuses
+  malformed or non-object settings without touching either file, including a
+  `.mcp.json` that an earlier install wrote.
 - A4, Goose non-MCP extensions (`builtin`, `platform`, `frontend`) are excluded
   from `listInstalledServers`, untouched by `removeServer`, and protected from
-  overwrite by `upsertServer`, while MCP extensions and non-Goose agents behave
-  normally.
+  overwrite by `upsertServer`, while MCP extensions list, update, and remove
+  around them and non-Goose agents behave normally.
 - A5, Claude Code global installs write `~/.claude.json` without `~/.claude/`
   and round-trip cleanly through `listInstalledServers` and `removeServer`.
 - A6, `installServerForAgent` (`upsertServer`), `serverTransport`, and
@@ -35,8 +44,10 @@ Laws:
   every copy of a duplicate server key on `removeServer` while preserving
   siblings.
 
-Limits. `fx` rejects literal `Authorization` headers by design, so
-non-Authorization headers are generated for remote header checks.
+Limits. A1 generates `Authorization` and `bearerTokenEnv` on remote
+transports only, and puts the literal `Authorization` header on the first
+server and its update only. An entry without extras may hold an empty map or
+omit the key; A1 accepts both.
 */
 
 import "./home-sandbox.mjs";
@@ -47,9 +58,11 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import {
   differs,
@@ -74,35 +87,123 @@ import {
   unsupportedTransportError,
 } from "../src/agents.js";
 import { getConfigPath } from "../src/installer.js";
+import { parse as parseYaml } from "yaml";
 
 const ALL_AGENT_TYPES = getAgentTypes();
 
+type Transport = "stdio" | "http" | "sse";
+
 interface RoundTripHistory {
   readonly agentType: AgentType;
-  readonly transport: "stdio" | "http" | "sse";
+  readonly transport: Transport;
   readonly withExtra: boolean;
+  readonly authorization: boolean;
+  readonly authorizationName: "Authorization" | "authorization";
+  readonly bearerTokenEnv: boolean;
   readonly serverA: string;
   readonly serverB: string;
 }
 
+/*
+Each agent's native shape, stated from the e2e tests that assert it rather
+than from `transformConfig`. `headers` and `env` are the canonical
+`McpServerConfig` names (SDK reference), which an agent keeps unless its
+schema renames them. tests/e2e/install.test.ts asserts the renames: Codex
+`http_headers` (also CHANGELOG 1.2.1), Goose `envs`, OpenCode and Kilo Code
+`environment`, and fx `environment`. fx refuses a literal Authorization header (CHANGELOG 2.2.0) and alone
+carries `bearer_token_env` (CHANGELOG 2.3.0). A `Record` over `AgentType`
+makes a new agent fail to typecheck until its shape is stated.
+*/
+interface NativeShape {
+  readonly headers: string;
+  readonly env: string;
+  readonly bearerTokenEnv: string | null;
+  readonly literalAuthorization: "kept" | "refused";
+}
+
+const STANDARD_SHAPE: NativeShape = {
+  headers: "headers",
+  env: "env",
+  bearerTokenEnv: null,
+  literalAuthorization: "kept",
+};
+
+const NATIVE_SHAPE: Readonly<Record<AgentType, NativeShape>> = {
+  amp: STANDARD_SHAPE,
+  antigravity: STANDARD_SHAPE,
+  cline: STANDARD_SHAPE,
+  "cline-cli": STANDARD_SHAPE,
+  "claude-code": STANDARD_SHAPE,
+  "claude-desktop": STANDARD_SHAPE,
+  codex: { ...STANDARD_SHAPE, headers: "http_headers" },
+  cursor: STANDARD_SHAPE,
+  devin: STANDARD_SHAPE,
+  "factory-droid": STANDARD_SHAPE,
+  fx: {
+    headers: "headers",
+    env: "environment",
+    bearerTokenEnv: "bearer_token_env",
+    literalAuthorization: "refused",
+  },
+  "gemini-cli": STANDARD_SHAPE,
+  goose: { ...STANDARD_SHAPE, env: "envs" },
+  "github-copilot-cli": STANDARD_SHAPE,
+  "grok-build": STANDARD_SHAPE,
+  hermes: STANDARD_SHAPE,
+  junie: STANDARD_SHAPE,
+  "kilo-code": { ...STANDARD_SHAPE, env: "environment" },
+  "kimi-code": STANDARD_SHAPE,
+  "kiro-cli": STANDARD_SHAPE,
+  mastracode: STANDARD_SHAPE,
+  mcporter: STANDARD_SHAPE,
+  openclaw: STANDARD_SHAPE,
+  opencode: { ...STANDARD_SHAPE, env: "environment" },
+  pi: STANDARD_SHAPE,
+  vscode: STANDARD_SHAPE,
+  windsurf: STANDARD_SHAPE,
+  zed: STANDARD_SHAPE,
+};
+
+const ORACLE_BEARER_ENV = "ORACLE_TOKEN";
+
 const RT_STATES = {
-  stdio: "stdio round-trip",
-  http: "http round-trip",
-  sse: "sse round-trip",
   localAgent: "project-capable agent",
   globalOnlyAgent: "global-only agent",
   withExtra: "with headers or env",
+  withoutExtra: "without headers or env",
+  authorizationKept: "literal Authorization header kept",
+  authorizationRefused: "literal Authorization header refused",
+  authorizationOmitted: "Authorization omitted for bearer_token_env",
+  authorizationLowercase: "lowercase authorization header",
 } as const;
+
+function pairState(agentType: AgentType, transport: Transport): string {
+  return `pair ${agentType} ${transport}`;
+}
+
+const RT_PAIRS: ReadonlyArray<readonly [AgentType, Transport]> =
+  ALL_AGENT_TYPES.flatMap((agentType) =>
+    agents[agentType].supportedTransports.map(
+      (transport) => [agentType, transport] as const,
+    ),
+  );
 
 const ALL_RT_STATES: ReadonlyArray<string> = [
   ...Object.values(RT_STATES),
-  ...ALL_AGENT_TYPES.map((a) => `agent ${a}`),
+  ...RT_PAIRS.map(([agentType, transport]) => pairState(agentType, transport)),
 ];
 
+interface ConfigAxes {
+  readonly withExtra: boolean;
+  readonly authorization: boolean;
+  readonly authorizationName: RoundTripHistory["authorizationName"];
+  readonly bearerTokenEnv: boolean;
+}
+
 function buildConfig(
-  transport: "stdio" | "http" | "sse",
+  transport: Transport,
   variant: "a" | "b" | "updated",
-  withExtra: boolean,
+  axes: ConfigAxes,
 ): { config: McpServerConfig; expectedIdentity: string } {
   if (transport === "stdio") {
     const pkg =
@@ -115,7 +216,7 @@ function buildConfig(
       config: {
         command: "npx",
         args: ["-y", pkg],
-        ...(withExtra ? { env: { ORACLE_KEY: `val-${variant}` } } : {}),
+        ...(axes.withExtra ? { env: { ORACLE_KEY: `val-${variant}` } } : {}),
       },
       expectedIdentity: pkg,
     };
@@ -126,11 +227,18 @@ function buildConfig(
       : variant === "b"
         ? "https://beta.oracle.test/mcp"
         : "https://updated.oracle.test/mcp";
+  const headers: Record<string, string> = {
+    ...(axes.withExtra ? { "X-Oracle-Key": `val-${variant}` } : {}),
+    ...(axes.authorization
+      ? { [axes.authorizationName]: `Bearer val-${variant}` }
+      : {}),
+  };
   return {
     config: {
       type: transport,
       url,
-      ...(withExtra ? { headers: { "X-Oracle-Key": `val-${variant}` } } : {}),
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      ...(axes.bearerTokenEnv ? { bearerTokenEnv: ORACLE_BEARER_ENV } : {}),
     },
     expectedIdentity: url,
   };
@@ -140,65 +248,289 @@ const rtArbitrary = fc.record<RoundTripHistory>({
   agentType: fc.constantFrom(...ALL_AGENT_TYPES),
   transport: fc.constantFrom("stdio" as const, "http" as const, "sse" as const),
   withExtra: fc.boolean(),
+  authorization: fc.boolean(),
+  authorizationName: fc.constantFrom(
+    "Authorization" as const,
+    "authorization" as const,
+  ),
+  bearerTokenEnv: fc.boolean(),
   serverA: fc.constantFrom("alpha", "srv-a", "neon"),
   serverB: fc.constantFrom("beta", "srv-b", "github"),
 });
 
+/*
+An unsupported transport falls back to stdio, the one transport every agent
+supports. Authorization and bearerTokenEnv are remote-only (README: the
+`--bearer-token-env` flag and `--header` apply to remote servers), so a stdio
+plan drops them. The literal Authorization header goes on the first server
+and its update only, so on fx the sibling still installs and a refused update
+lands on an existing file.
+*/
 function resolveRt(h: RoundTripHistory) {
   const agent = agents[h.agentType];
-  const transport: "stdio" | "http" | "sse" =
-    agent.supportedTransports.includes(h.transport) ? h.transport : "stdio";
+  const transport: Transport = agent.supportedTransports.includes(h.transport)
+    ? h.transport
+    : "stdio";
+  const remote = transport !== "stdio";
   const serverB = h.serverB === h.serverA ? `${h.serverB}-2` : h.serverB;
   const useLocal = Boolean(agent.localConfigPath);
+  const aAxes: ConfigAxes = {
+    withExtra: h.withExtra,
+    authorization: remote && h.authorization,
+    authorizationName: h.authorizationName,
+    bearerTokenEnv: remote && h.bearerTokenEnv,
+  };
+  const bAxes: ConfigAxes = { ...aAxes, authorization: false };
   return {
     agentType: h.agentType,
     transport,
     useLocal,
-    withExtra: h.withExtra,
     serverA: h.serverA,
     serverB,
-    a: buildConfig(transport, "a", h.withExtra),
-    b: buildConfig(transport, "b", h.withExtra),
-    aUpdated: buildConfig(transport, "updated", h.withExtra),
+    a: buildConfig(transport, "a", aAxes),
+    b: buildConfig(transport, "b", bAxes),
+    aUpdated: buildConfig(transport, "updated", aAxes),
   };
 }
 
 type RtPlan = ReturnType<typeof resolveRt>;
 
-const RT_CONSTRUCTED: ReadonlyArray<ConstructedHistory<RoundTripHistory>> =
-  ALL_AGENT_TYPES.map((agentType, index) => {
-    const agent = agents[agentType];
-    const transport =
-      agent.supportedTransports[index % agent.supportedTransports.length] ??
-      "stdio";
-    const withExtra = index % 2 === 0;
-    const transportState =
-      transport === "stdio"
-        ? RT_STATES.stdio
-        : transport === "http"
-          ? RT_STATES.http
-          : RT_STATES.sse;
-    const scopeState = agent.localConfigPath
-      ? RT_STATES.localAgent
-      : RT_STATES.globalOnlyAgent;
-    return {
-      name: `${agentType} round-trip`,
-      enters: [
-        `agent ${agentType}`,
-        transportState,
-        scopeState,
-        ...(withExtra ? [RT_STATES.withExtra] : []),
-      ],
-      build: (base) => ({
-        ...base,
-        agentType,
-        transport,
-        withExtra,
-      }),
-    };
-  });
+function hasAuthorization(config: McpServerConfig): boolean {
+  return Object.keys(config.headers ?? {}).some(
+    (name) => name.toLowerCase() === "authorization",
+  );
+}
+
+function rtReached(plan: RtPlan): string[] {
+  const shape = NATIVE_SHAPE[plan.agentType];
+  const configs = [plan.a.config, plan.b.config, plan.aUpdated.config];
+  const extras = configs.some((c) => c.headers ?? c.env);
+  const authorization = hasAuthorization(plan.a.config);
+  return [
+    pairState(plan.agentType, plan.transport),
+    plan.useLocal ? RT_STATES.localAgent : RT_STATES.globalOnlyAgent,
+    extras ? RT_STATES.withExtra : RT_STATES.withoutExtra,
+    ...(authorization && shape.literalAuthorization === "kept"
+      ? [RT_STATES.authorizationKept]
+      : []),
+    ...(authorization &&
+    shape.literalAuthorization === "refused" &&
+    plan.a.config.bearerTokenEnv === undefined
+      ? [RT_STATES.authorizationRefused]
+      : []),
+    ...(authorization &&
+    shape.literalAuthorization === "refused" &&
+    plan.a.config.bearerTokenEnv !== undefined
+      ? [RT_STATES.authorizationOmitted]
+      : []),
+    ...(plan.a.config.headers?.authorization !== undefined
+      ? [RT_STATES.authorizationLowercase]
+      : []),
+  ];
+}
+
+function rtHistory(
+  name: string,
+  agentType: AgentType,
+  transport: Transport,
+  axes: ConfigAxes,
+  edges: ReadonlyArray<string> = [],
+): ConstructedHistory<RoundTripHistory> {
+  return {
+    name,
+    enters: [
+      pairState(agentType, transport),
+      agents[agentType].localConfigPath
+        ? RT_STATES.localAgent
+        : RT_STATES.globalOnlyAgent,
+      axes.withExtra ? RT_STATES.withExtra : RT_STATES.withoutExtra,
+      ...edges,
+    ],
+    build: (base): RoundTripHistory => ({
+      ...base,
+      agentType,
+      transport,
+      ...axes,
+    }),
+  };
+}
+
+const NO_EXTRAS: ConfigAxes = {
+  withExtra: false,
+  authorization: false,
+  authorizationName: "Authorization",
+  bearerTokenEnv: false,
+};
+
+/*
+One constructed history per (agent, transport) pair in `supportedTransports`,
+each with extras, and with a literal Authorization header on every remote
+pair whose agent keeps it. The rest enter the Authorization edges on fx, a
+lowercase header name, and an entry without extras on the agents that write
+an empty map for one (CHANGELOG 2.8.0).
+*/
+const RT_CONSTRUCTED: ReadonlyArray<ConstructedHistory<RoundTripHistory>> = [
+  ...RT_PAIRS.map(([agentType, transport]) => {
+    const authorization =
+      transport !== "stdio" &&
+      NATIVE_SHAPE[agentType].literalAuthorization === "kept";
+    return rtHistory(
+      `${agentType} ${transport} round-trip`,
+      agentType,
+      transport,
+      {
+        withExtra: true,
+        authorization,
+        authorizationName: "Authorization",
+        bearerTokenEnv: false,
+      },
+      authorization ? [RT_STATES.authorizationKept] : [],
+    );
+  }),
+  rtHistory(
+    "fx refuses a literal Authorization header",
+    "fx",
+    "http",
+    {
+      withExtra: true,
+      authorization: true,
+      authorizationName: "Authorization",
+      bearerTokenEnv: false,
+    },
+    [RT_STATES.authorizationRefused],
+  ),
+  rtHistory(
+    "fx refuses a lowercase authorization header",
+    "fx",
+    "http",
+    {
+      withExtra: true,
+      authorization: true,
+      authorizationName: "authorization",
+      bearerTokenEnv: false,
+    },
+    [RT_STATES.authorizationRefused, RT_STATES.authorizationLowercase],
+  ),
+  rtHistory(
+    "fx omits Authorization when bearerTokenEnv is set",
+    "fx",
+    "sse",
+    {
+      withExtra: true,
+      authorization: true,
+      authorizationName: "Authorization",
+      bearerTokenEnv: true,
+    },
+    [RT_STATES.authorizationOmitted],
+  ),
+  rtHistory(
+    "codex keeps a lowercase authorization header",
+    "codex",
+    "http",
+    {
+      withExtra: true,
+      authorization: true,
+      authorizationName: "authorization",
+      bearerTokenEnv: false,
+    },
+    [RT_STATES.authorizationKept, RT_STATES.authorizationLowercase],
+  ),
+  ...(
+    [
+      ["zed", "stdio"],
+      ["zed", "http"],
+      ["goose", "stdio"],
+      ["goose", "http"],
+      ["opencode", "stdio"],
+      ["kilo-code", "stdio"],
+    ] as const
+  ).map(([agentType, transport]) =>
+    rtHistory(
+      `${agentType} ${transport} round-trip without extras`,
+      agentType,
+      transport,
+      NO_EXTRAS,
+    ),
+  ),
+];
+
+interface ListedEntry {
+  readonly name: string;
+  readonly identity: string;
+  readonly extras: Record<string, string> | null;
+  readonly bearer: string | null;
+}
+
+/*
+What a caller reads back for one server: its canonical identity, the extras
+at the agent's native key, and fx's `bearer_token_env`. An empty map and a
+missing key are the same extras (CHANGELOG 2.8.0: Zed, Goose, OpenCode, and
+Kilo Code write an empty object where other agents leave the field out), so
+both project to `null`.
+*/
+function projectEntry(
+  plan: RtPlan,
+  entry: { name: string; identity: string; config: Record<string, unknown> },
+): ListedEntry {
+  const shape = NATIVE_SHAPE[plan.agentType];
+  const raw =
+    entry.config[plan.transport === "stdio" ? shape.env : shape.headers];
+  const extras =
+    raw === undefined ||
+    (typeof raw === "object" && raw !== null && Object.keys(raw).length === 0)
+      ? null
+      : (raw as Record<string, string>);
+  const bearer =
+    shape.bearerTokenEnv === null
+      ? null
+      : ((entry.config[shape.bearerTokenEnv] as string | undefined) ?? null);
+  return { name: entry.name, identity: entry.identity, extras, bearer };
+}
 
 const TIMEOUT = 30_000;
+
+/*
+Global config paths resolve once from the sandbox HOME, and the gap check runs
+several copies of this file at once in one process, so every driver that
+writes a global path holds this lock. A history holds it for milliseconds,
+so a lock older than STALE_LOCK_MS belongs to a copy that was stopped
+mid-history. Release removes the lock only while it still holds this
+holder's token, so a holder whose lock was broken as stale leaves the next
+holder's lock in place.
+*/
+const HOME_LOCK = join(homedir(), ".all-agents-oracle.lock");
+const HOME_LOCK_TOKEN = join(HOME_LOCK, "token");
+const STALE_LOCK_MS = 5_000;
+
+const readLockToken = () =>
+  existsSync(HOME_LOCK_TOKEN) ? readFileSync(HOME_LOCK_TOKEN, "utf-8") : null;
+
+async function lockHome(): Promise<() => void> {
+  const token = randomUUID();
+  for (;;) {
+    try {
+      mkdirSync(HOME_LOCK);
+      writeFileSync(HOME_LOCK_TOKEN, token);
+      return () => {
+        if (readLockToken() === token) {
+          rmSync(HOME_LOCK, { recursive: true, force: true });
+        }
+      };
+    } catch (error) {
+      if (
+        !(error instanceof Error && "code" in error && error.code === "EEXIST")
+      ) {
+        throw error;
+      }
+      const held = statSync(HOME_LOCK, { throwIfNoEntry: false });
+      if (held && Date.now() - held.mtimeMs > STALE_LOCK_MS) {
+        rmSync(HOME_LOCK, { recursive: true, force: true });
+        continue;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+}
 
 oracleProperty({
   id: "A1 all supported agents round-trip upsert, list, identity, update, and remove",
@@ -212,49 +544,83 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every supported agent and every transport in its supportedTransports, upserting two servers, updating one, and removing it twice succeeds, preserves the sibling server and extra headers/env values, computes canonical identities via extractServerIdentity, and returns removed: true then removed: false.",
+      "For every supported agent and every transport in its supportedTransports, upserting two servers, updating one, and removing it twice succeeds, preserves the sibling server, lists each server's extra headers (remote) or env (stdio) deep-equal at the agent's native key, computes canonical identities via extractServerIdentity, and returns removed: true then removed: false. Every agent except fx keeps a literal Authorization header in any letter case; fx refuses it (success: false, config bytes unchanged) unless bearerTokenEnv is set, when fx omits the header and writes bearer_token_env. On fx without bearerTokenEnv, both upserts of the server carrying the header fail, the sibling still installs, and both removes succeed with removed: false.",
     authority:
-      "README.md agent table and web/content/docs/03-sdk/01-reference.mdx SDK contract across all supported agents.",
+      'README.md agent table, capability-gated fields table, and "When `--bearer-token-env` and `--header Authorization` are both set, fx omits the Authorization header and writes `bearer_token_env`. Other agents keep the header."; web/content/docs/03-sdk/01-reference.mdx SDK contract, including "removeServer ... Succeeds (with `removed: false`) when the config or entry doesn\'t exist."; tests/installer.test.ts "fx drops Authorization when bearerTokenEnv is set; Cursor keeps the shared header object intact" (lowercase authorization); CHANGELOG 1.2.1, 2.2.0, 2.3.0, and 2.8.0; tests/e2e/install.test.ts native env and header keys. Decision by Andre Landgraf (GitHub andrelandgraf), 2026-08-23: add-mcp refuses to write a literal Authorization header into ~/.fx/mcp.json and other agents in the same run still receive it (#105). Decision by Andre Landgraf (GitHub andrelandgraf), 2026-08-23: when bearerTokenEnv is set, fx omits the Authorization header and writes bearer_token_env; other agents keep the header; Authorization-only on fx still fails (#106).',
     limits:
-      "Uses project scope for project-capable agents and global scope for global-only agents. Excludes literal Authorization headers (rejected by fx by design).",
+      "Uses project scope for project-capable agents and global scope for global-only agents. Authorization and bearerTokenEnv are generated on remote transports only, and the literal Authorization header on the first server and its update only. An empty extras map and a missing extras key are accepted as the same.",
   },
   histories: {
     arbitrary: rtArbitrary,
     runs: 30,
     fixedSeeds: [20261210],
+    // Every pair is its own constructed history, and extra bases vary only
+    // the server names; five bases per pair doubles the file's runtime.
     bases: 1,
     states: ALL_RT_STATES,
     measured: [],
     constructed: RT_CONSTRUCTED,
   },
   resolve: resolveRt,
-  model: (plan) => ({
-    afterAdd: (
-      [
-        [plan.serverA, plan.a.expectedIdentity],
-        [plan.serverB, plan.b.expectedIdentity],
-      ] as Array<readonly [string, string]>
-    ).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    afterUpdate: (
-      [
-        [plan.serverA, plan.aUpdated.expectedIdentity],
-        [plan.serverB, plan.b.expectedIdentity],
-      ] as Array<readonly [string, string]>
-    ).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    afterRemove: [[plan.serverB, plan.b.expectedIdentity]] as Array<
-      readonly [string, string]
-    >,
-  }),
-  reached: (plan: RtPlan) => [
-    `agent ${plan.agentType}`,
-    plan.transport === "stdio"
-      ? RT_STATES.stdio
-      : plan.transport === "http"
-        ? RT_STATES.http
-        : RT_STATES.sse,
-    plan.useLocal ? RT_STATES.localAgent : RT_STATES.globalOnlyAgent,
-    ...(plan.withExtra ? [RT_STATES.withExtra] : []),
-  ],
+  /*
+  A step model over the three upserts. An upsert is refused only when the
+  agent refuses a literal Authorization header and the config names no
+  bearerTokenEnv; a refused upsert leaves the server map as it was. A kept
+  server lists its identity and its extras at the native key, minus the
+  Authorization header on an agent that trades it for bearer_token_env.
+  */
+  model: (plan) => {
+    const shape = NATIVE_SHAPE[plan.agentType];
+    const accepted = (config: McpServerConfig) =>
+      !(
+        shape.literalAuthorization === "refused" &&
+        hasAuthorization(config) &&
+        config.bearerTokenEnv === undefined
+      );
+    const listed = (
+      name: string,
+      built: { config: McpServerConfig; expectedIdentity: string },
+    ): ListedEntry => {
+      const { config } = built;
+      const source =
+        plan.transport === "stdio"
+          ? config.env
+          : shape.literalAuthorization === "refused"
+            ? Object.fromEntries(
+                Object.entries(config.headers ?? {}).filter(
+                  ([key]) => key.toLowerCase() !== "authorization",
+                ),
+              )
+            : config.headers;
+      const extras =
+        source && Object.keys(source).length > 0 ? { ...source } : null;
+      const bearer =
+        shape.bearerTokenEnv !== null && config.bearerTokenEnv !== undefined
+          ? config.bearerTokenEnv
+          : null;
+      return { name, identity: built.expectedIdentity, extras, bearer };
+    };
+    const byName = (entries: ListedEntry[]) =>
+      entries.sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+    const okA = accepted(plan.a.config);
+    const okB = accepted(plan.b.config);
+    const okA2 = accepted(plan.aUpdated.config);
+    const aAfterUpdate = okA2 ? [listed(plan.serverA, plan.aUpdated)] : [];
+    const bListed = okB ? [listed(plan.serverB, plan.b)] : [];
+    return {
+      upserts: [okA, okB, okA2],
+      aWroteFile: [okA, okA2],
+      afterAdd: byName([
+        ...(okA ? [listed(plan.serverA, plan.a)] : []),
+        ...bListed,
+      ]),
+      afterUpdate: byName([...aAfterUpdate, ...bListed]),
+      rm1: { success: true, removed: aAfterUpdate.length > 0 },
+      rm2: { success: true, removed: false },
+      afterRemove: bListed,
+    };
+  },
+  reached: rtReached,
   driver: async (plan: RtPlan, observe) => {
     const cwd = mkdtempSync(join(tmpdir(), "add-mcp-all-agents-oracle-"));
     const opts = plan.useLocal
@@ -263,19 +629,26 @@ oracleProperty({
     const listOpts = plan.useLocal
       ? { agents: [plan.agentType], cwd }
       : { global: true, agents: [plan.agentType] };
-    const globalConfigPath = plan.useLocal
-      ? null
-      : getConfigPath(agents[plan.agentType], { local: false });
-    if (globalConfigPath) {
-      rmSync(globalConfigPath, { force: true });
-    }
+    const configPath = getConfigPath(
+      agents[plan.agentType],
+      plan.useLocal ? { local: true, cwd } : { local: false },
+    );
+    const globalConfigPath = plan.useLocal ? null : configPath;
+    const bytes = () =>
+      existsSync(configPath) ? readFileSync(configPath, "utf-8") : null;
+    const releaseHome = globalConfigPath ? await lockHome() : () => {};
     try {
+      if (globalConfigPath) {
+        rmSync(globalConfigPath, { force: true });
+      }
+      const beforeA = bytes();
       const upA = upsertServer(
         plan.agentType,
         plan.serverA,
         plan.a.config,
         opts,
       );
+      const afterA = bytes();
       const upB = upsertServer(
         plan.agentType,
         plan.serverB,
@@ -283,12 +656,14 @@ oracleProperty({
         opts,
       );
       const list1 = await listInstalledServers(listOpts);
+      const beforeA2 = bytes();
       const upA2 = upsertServer(
         plan.agentType,
         plan.serverA,
         plan.aUpdated.config,
         opts,
       );
+      const afterA2 = bytes();
       const list2 = await listInstalledServers(listOpts);
       const rm1 = removeServer(plan.agentType, plan.serverA, opts);
       const rm2 = removeServer(plan.agentType, plan.serverA, opts);
@@ -300,31 +675,18 @@ oracleProperty({
             (s) =>
               s.serverName === plan.serverA || s.serverName === plan.serverB,
           )
-          .map((s) => [s.serverName, s.identity] as const)
-          .sort((x, y) => (x[0] < y[0] ? -1 : 1));
-
-      const extraPresent = (
-        res: Awaited<ReturnType<typeof listInstalledServers>>,
-        serverName: string,
-        expectedValue: string,
-      ) => {
-        if (!plan.withExtra) return true;
-        const entry = (res[0]?.servers ?? []).find(
-          (s) => s.serverName === serverName,
-        );
-        return JSON.stringify(entry?.config ?? {}).includes(expectedValue);
-      };
+          .map((s) => ({
+            name: s.serverName,
+            identity: s.identity,
+            config: s.config,
+          }))
+          .sort((x, y) => (x.name < y.name ? -1 : 1));
 
       observe("lifecycle", {
-        upsertsOk: upA.success && upB.success && upA2.success,
+        upserts: [upA.success, upB.success, upA2.success],
+        aWroteFile: [afterA !== beforeA, afterA2 !== beforeA2],
         afterAdd: pick(list1),
         afterUpdate: pick(list2),
-        extrasOk:
-          extraPresent(list1, plan.serverA, "val-a") &&
-          extraPresent(list1, plan.serverB, "val-b") &&
-          extraPresent(list2, plan.serverA, "val-updated") &&
-          extraPresent(list2, plan.serverB, "val-b") &&
-          extraPresent(list3, plan.serverB, "val-b"),
         rm1: { success: rm1.success, removed: rm1.removed },
         rm2: { success: rm2.success, removed: rm2.removed },
         afterRemove: pick(list3),
@@ -333,26 +695,36 @@ oracleProperty({
       if (globalConfigPath) {
         rmSync(globalConfigPath, { force: true });
       }
+      releaseHome();
       rmSync(cwd, { recursive: true, force: true });
     }
   },
   timeout: TIMEOUT,
-  check: (_plan, trace, expected): Verdict => {
-    const actual = trace.find((o) => o.checkpoint === "lifecycle")?.value;
+  /*
+  The driver records each listed server's raw config; the check projects it
+  through the agent's native shape, so extras written under another key, or
+  moved between headers and env, read as missing.
+  */
+  check: (plan, trace, expected): Verdict => {
+    const actual = trace.find((o) => o.checkpoint === "lifecycle")?.value as
+      | LifecycleObservation
+      | undefined;
+    const project = (entries: LifecycleObservation["afterAdd"] | undefined) =>
+      (entries ?? []).map((entry) => projectEntry(plan, entry));
     return (
       differs(
         "agent round-trip",
         "A1 all supported agents round-trip",
-        actual,
-        {
-          upsertsOk: true,
-          afterAdd: expected.afterAdd,
-          afterUpdate: expected.afterUpdate,
-          extrasOk: true,
-          rm1: { success: true, removed: true },
-          rm2: { success: true, removed: false },
-          afterRemove: expected.afterRemove,
+        actual && {
+          upserts: actual.upserts,
+          aWroteFile: actual.aWroteFile,
+          afterAdd: project(actual.afterAdd),
+          afterUpdate: project(actual.afterUpdate),
+          rm1: actual.rm1,
+          rm2: actual.rm2,
+          afterRemove: project(actual.afterRemove),
         },
+        expected,
         "agent round-trip lifecycle deviated from contract",
       ) ?? pass
     );
@@ -361,39 +733,121 @@ oracleProperty({
     {
       name: "second remove reports removed: true",
       law: "A1 all supported agents round-trip",
-      history: { constructed: "cursor round-trip" },
+      history: { constructed: "cursor http round-trip" },
       corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "lifecycle"
-            ? {
-                checkpoint: o.checkpoint,
-                value: {
-                  ...(o.value as Record<string, unknown>),
-                  rm2: { success: true, removed: true },
-                },
-              }
-            : o,
-        ),
+        corruptLifecycle(trace, (value) => ({
+          ...value,
+          rm2: { success: true, removed: true },
+        })),
     },
     {
-      name: "sibling extras dropped during update or remove",
+      name: "extra headers written under a renamed key",
       law: "A1 all supported agents round-trip",
-      history: { constructed: "cursor round-trip" },
+      history: { constructed: "cursor http round-trip" },
       corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "lifecycle"
-            ? {
-                checkpoint: o.checkpoint,
-                value: {
-                  ...(o.value as Record<string, unknown>),
-                  extrasOk: false,
-                },
-              }
-            : o,
-        ),
+        corruptLifecycle(trace, (value) => ({
+          ...value,
+          afterUpdate: value.afterUpdate.map((entry) => {
+            const { headers, ...rest } = entry.config;
+            return { ...entry, config: { ...rest, header_list: headers } };
+          }),
+        })),
+    },
+    {
+      name: "extra env moved under headers",
+      law: "A1 all supported agents round-trip",
+      history: { constructed: "goose stdio round-trip" },
+      corrupt: (trace) =>
+        corruptLifecycle(trace, (value) => ({
+          ...value,
+          afterRemove: value.afterRemove.map((entry) => {
+            const { envs, ...rest } = entry.config;
+            return { ...entry, config: { ...rest, headers: envs } };
+          }),
+        })),
+    },
+    {
+      name: "non-fx agent drops the literal Authorization header",
+      law: "A1 all supported agents round-trip",
+      history: { constructed: "cursor http round-trip" },
+      corrupt: (trace) =>
+        corruptLifecycle(trace, (value) => ({
+          ...value,
+          afterAdd: value.afterAdd.map((entry) => ({
+            ...entry,
+            config: {
+              ...entry.config,
+              headers: Object.fromEntries(
+                Object.entries(
+                  (entry.config.headers ?? {}) as Record<string, string>,
+                ).filter(([key]) => key !== "Authorization"),
+              ),
+            },
+          })),
+        })),
+    },
+    {
+      name: "fx writes the literal Authorization header",
+      law: "A1 all supported agents round-trip",
+      history: { constructed: "fx refuses a literal Authorization header" },
+      corrupt: (trace) =>
+        corruptLifecycle(trace, (value) => ({
+          ...value,
+          upserts: [true, true, true],
+          aWroteFile: [true, true],
+        })),
+    },
+    {
+      name: "fx keeps Authorization beside bearer_token_env",
+      law: "A1 all supported agents round-trip",
+      history: {
+        constructed: "fx omits Authorization when bearerTokenEnv is set",
+      },
+      corrupt: (trace) =>
+        corruptLifecycle(trace, (value) => ({
+          ...value,
+          afterUpdate: value.afterUpdate.map((entry) => ({
+            ...entry,
+            config: {
+              ...entry.config,
+              headers: {
+                ...((entry.config.headers ?? {}) as Record<string, string>),
+                Authorization: "Bearer val-updated",
+              },
+            },
+          })),
+        })),
     },
   ],
 });
+
+interface LifecycleObservation {
+  readonly upserts: ReadonlyArray<boolean>;
+  readonly aWroteFile: ReadonlyArray<boolean>;
+  readonly afterAdd: ReadonlyArray<{
+    name: string;
+    identity: string;
+    config: Record<string, unknown>;
+  }>;
+  readonly afterUpdate: LifecycleObservation["afterAdd"];
+  readonly rm1: { success: boolean; removed: boolean };
+  readonly rm2: { success: boolean; removed: boolean };
+  readonly afterRemove: LifecycleObservation["afterAdd"];
+}
+
+function corruptLifecycle(
+  trace: ReadonlyArray<Observation>,
+  corrupt: (value: LifecycleObservation) => LifecycleObservation,
+): Observation[] {
+  return trace.map((o) =>
+    o.checkpoint === "lifecycle"
+      ? {
+          checkpoint: o.checkpoint,
+          value: corrupt(o.value as LifecycleObservation),
+        }
+      : o,
+  );
+}
 
 // A2: Copilot CLI bare-root layout preservation, UTF-8 BOM, empty comments, and malformed refusal
 type CopilotInputKind = "valid" | "comment-only" | "lone-close-brace";
@@ -716,11 +1170,15 @@ type SettingsKind =
 interface AutoApproveHistory {
   readonly settingsKind: SettingsKind;
   readonly tools: ReadonlyArray<string>;
+  readonly existingMcpJson: boolean;
 }
 
 const AA_STATES = {
   fresh: "settings.local.json created",
   merged: "existing settings.local.json preserved and merged",
+  allTools: "empty autoApproveTools approves all tools as mcp__<server>",
+  existingMcpJsonKept:
+    "pre-existing .mcp.json left unchanged by a refused upsert",
   refusedMalformed: "malformed JSON settings refused without touching files",
   refusedRoot: "non-object root settings refused without touching files",
   refusedPermissions:
@@ -758,9 +1216,9 @@ oracleProperty({
   owns: ["src/installer.ts#installServerForAgent"],
   law: {
     statement:
-      "Upserting a Claude Code server with autoApproveTools twice merges mcp__<server>__<tool> rules into .claude/settings.local.json idempotently without dropping existing keys or rules; when settings.local.json has malformed JSON, a non-object root, a non-object/null permissions field, or a non-array/null permissions.allow field, upsertServer fails naming the file and leaves both settings.local.json and .mcp.json unchanged.",
+      "Upserting a Claude Code server with autoApproveTools twice merges mcp__<server>__<tool> rules (mcp__<server> when autoApproveTools is empty) into .claude/settings.local.json idempotently without dropping existing keys or rules; when settings.local.json has malformed JSON, a non-object root, a non-object/null permissions field, or a non-array/null permissions.allow field, upsertServer fails naming the file and leaves both settings.local.json and .mcp.json unchanged.",
     authority:
-      "tests/installer.test.ts and tests/lib.test.ts Claude Code autoApproveTools tests (issue #159).",
+      "tests/installer.test.ts and tests/lib.test.ts Claude Code autoApproveTools tests (issue #159); README.md auto-approve section (`mcp__<server>` for all tools); src/types.ts and web/content/docs/03-sdk/01-reference.mdx (an empty autoApproveTools means all tools); CHANGELOG 1.12.0.",
     limits:
       "Covers parse and shape failures before writing; does not cover post-write I/O errors.",
   },
@@ -786,9 +1244,10 @@ oracleProperty({
         "allow-null",
       ),
       tools: fc.uniqueArray(fc.constantFrom("query", "describe", "run_sql"), {
-        minLength: 1,
+        minLength: 0,
         maxLength: 3,
       }),
+      existingMcpJson: fc.boolean(),
     }),
     runs: 30,
     fixedSeeds: [20261210],
@@ -802,6 +1261,34 @@ oracleProperty({
         build: () => ({
           settingsKind: "absent" as const,
           tools: ["query", "run_sql"],
+          existingMcpJson: false,
+        }),
+      },
+      {
+        name: "approve all tools into a fresh settings.local.json",
+        enters: [AA_STATES.fresh, AA_STATES.allTools],
+        build: () => ({
+          settingsKind: "absent" as const,
+          tools: [],
+          existingMcpJson: true,
+        }),
+      },
+      {
+        name: "refuse malformed settings.local.json beside an existing .mcp.json",
+        enters: [AA_STATES.refusedMalformed, AA_STATES.existingMcpJsonKept],
+        build: () => ({
+          settingsKind: "malformed-json" as const,
+          tools: [],
+          existingMcpJson: true,
+        }),
+      },
+      {
+        name: "refuse null permissions.allow beside an existing .mcp.json",
+        enters: [AA_STATES.refusedAllow, AA_STATES.existingMcpJsonKept],
+        build: () => ({
+          settingsKind: "allow-null" as const,
+          tools: ["describe"],
+          existingMcpJson: true,
         }),
       },
       {
@@ -810,6 +1297,7 @@ oracleProperty({
         build: () => ({
           settingsKind: "valid-existing" as const,
           tools: ["query"],
+          existingMcpJson: false,
         }),
       },
       {
@@ -818,6 +1306,7 @@ oracleProperty({
         build: () => ({
           settingsKind: "malformed-json" as const,
           tools: ["query"],
+          existingMcpJson: false,
         }),
       },
       {
@@ -826,6 +1315,7 @@ oracleProperty({
         build: () => ({
           settingsKind: "root-array" as const,
           tools: ["query"],
+          existingMcpJson: false,
         }),
       },
       {
@@ -834,6 +1324,7 @@ oracleProperty({
         build: () => ({
           settingsKind: "root-string" as const,
           tools: ["query"],
+          existingMcpJson: false,
         }),
       },
       {
@@ -842,6 +1333,7 @@ oracleProperty({
         build: () => ({
           settingsKind: "permissions-string" as const,
           tools: ["query"],
+          existingMcpJson: false,
         }),
       },
       {
@@ -850,6 +1342,7 @@ oracleProperty({
         build: () => ({
           settingsKind: "permissions-null" as const,
           tools: ["query"],
+          existingMcpJson: false,
         }),
       },
       {
@@ -858,23 +1351,36 @@ oracleProperty({
         build: () => ({
           settingsKind: "allow-null" as const,
           tools: ["query"],
+          existingMcpJson: false,
         }),
       },
     ],
   },
   resolve: (h) => h,
+  /*
+  An empty tool list is the README's all-tools rule, `mcp__<server>`; any
+  other list adds one `mcp__<server>__<tool>` rule per tool. The `.mcp.json`
+  holds the sibling a prior upsert wrote plus `neon` on success, and only the
+  sibling, byte for byte, on refusal.
+  */
   model: (h) => {
+    const sibling = h.existingMcpJson ? ["keep"] : [];
     if (!isValidSettingsKind(h.settingsKind)) {
       return {
         ok: false,
         errorNamesSettings: true,
         settingsUnchanged: true,
-        mcpJsonCreated: false,
+        siblingOk: true,
+        mcpJsonUnchanged: true,
+        mcpJsonServers: sibling,
         themeKept: true,
         allow: [] as Array<string>,
       };
     }
-    const added = h.tools.map((t) => `mcp__neon__${t}`);
+    const added =
+      h.tools.length === 0
+        ? ["mcp__neon"]
+        : h.tools.map((t) => `mcp__neon__${t}`);
     const allow = (
       h.settingsKind === "valid-existing"
         ? ["Bash(git status)", ...added]
@@ -884,12 +1390,20 @@ oracleProperty({
       ok: true,
       errorNamesSettings: false,
       settingsUnchanged: false,
-      mcpJsonCreated: true,
+      siblingOk: true,
+      mcpJsonUnchanged: false,
+      mcpJsonServers: [...sibling, "neon"].sort(),
       themeKept: true,
       allow,
     };
   },
   reached: (h) => [
+    ...(h.tools.length === 0 && isValidSettingsKind(h.settingsKind)
+      ? [AA_STATES.allTools]
+      : []),
+    ...(h.existingMcpJson && !isValidSettingsKind(h.settingsKind)
+      ? [AA_STATES.existingMcpJsonKept]
+      : []),
     h.settingsKind === "absent"
       ? AA_STATES.fresh
       : h.settingsKind === "valid-existing"
@@ -908,6 +1422,37 @@ oracleProperty({
       const settingsPath = join(cwd, ".claude", "settings.local.json");
       const mcpJsonPath = join(cwd, ".mcp.json");
       const invalidContent = INVALID_SETTINGS_CONTENT[plan.settingsKind];
+      // The sibling comes from a legal upsert without autoApproveTools, which
+      // never reads settings.local.json.
+      const sibling = plan.existingMcpJson
+        ? upsertServer(
+            "claude-code",
+            "keep",
+            { type: "http", url: "https://keep.example.test/mcp" },
+            { local: true, cwd },
+          )
+        : null;
+      const siblingOk = sibling === null || sibling.success;
+      const mcpJsonBefore = existsSync(mcpJsonPath)
+        ? readFileSync(mcpJsonPath, "utf-8")
+        : null;
+      const mcpJsonState = () => {
+        const raw = existsSync(mcpJsonPath)
+          ? readFileSync(mcpJsonPath, "utf-8")
+          : null;
+        const servers =
+          raw === null
+            ? []
+            : Object.keys(
+                ((JSON.parse(raw) as Record<string, unknown>).mcpServers ??
+                  {}) as Record<string, unknown>,
+              ).sort();
+        return {
+          siblingOk,
+          mcpJsonUnchanged: raw === mcpJsonBefore,
+          mcpJsonServers: servers,
+        };
+      };
       if (plan.settingsKind === "valid-existing") {
         mkdirSync(join(cwd, ".claude"), { recursive: true });
         writeFileSync(
@@ -938,7 +1483,7 @@ oracleProperty({
           settingsUnchanged:
             existsSync(settingsPath) &&
             readFileSync(settingsPath, "utf-8") === invalidContent,
-          mcpJsonCreated: existsSync(mcpJsonPath),
+          ...mcpJsonState(),
           themeKept: true,
           allow: [],
         });
@@ -961,7 +1506,7 @@ oracleProperty({
         ok: r1.success && r2.success,
         errorNamesSettings: false,
         settingsUnchanged: false,
-        mcpJsonCreated: existsSync(mcpJsonPath),
+        ...mcpJsonState(),
         themeKept:
           plan.settingsKind === "valid-existing"
             ? parsed.theme === "dark"
@@ -1020,7 +1565,47 @@ oracleProperty({
                   ...(o.value as Record<string, unknown>),
                   ok: true,
                   settingsUnchanged: false,
-                  mcpJsonCreated: true,
+                  mcpJsonUnchanged: false,
+                  mcpJsonServers: ["neon"],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "refused upsert rewrites the existing .mcp.json",
+      law: "A3 Claude Code autoApproveTools",
+      history: {
+        constructed:
+          "refuse malformed settings.local.json beside an existing .mcp.json",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "aa"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  mcpJsonUnchanged: false,
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "empty autoApproveTools writes no all-tools rule",
+      law: "A3 Claude Code autoApproveTools",
+      history: {
+        constructed: "approve all tools into a fresh settings.local.json",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "aa"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  allow: [],
                 },
               }
             : o,
@@ -1106,16 +1691,29 @@ oracleProperty({
       },
     ],
   },
-  resolve: (h) => h,
-  model: (h) => ({
-    listedNames: [h.mcpName],
-    removeNonMcp: { success: true, removed: false },
-    upsertNonMcpOk: false,
-    yamlUnchangedAfterProtectedOps: true,
-    removeMcpRemoved: true,
-    nonMcpStillInYaml: true,
-    cursorListsBuiltinType: true,
+  resolve: (h) => ({
+    ...h,
+    updatedUrl: `https://${h.mcpName}.updated.test/mcp`,
   }),
+  /*
+  The MCP entry updates to the new URL and then removes, while the protected
+  extension stays the entry the file started with at every step.
+  */
+  model: (h) => {
+    const extEntry = { enabled: true, type: h.extType, name: h.extName };
+    return {
+      listedNames: [h.mcpName],
+      removeNonMcp: { success: true, removed: false },
+      upsertNonMcpOk: false,
+      yamlUnchangedAfterProtectedOps: true,
+      updateMcpOk: true,
+      listedAfterUpdate: [[h.mcpName, h.updatedUrl]],
+      extEntryAfterUpdate: extEntry,
+      removeMcpRemoved: true,
+      extEntryAfterRemove: extEntry,
+      cursorListsBuiltinType: true,
+    };
+  },
   reached: (h) => [
     h.extType === "builtin"
       ? GOOSE_EXT_STATES.builtin
@@ -1139,6 +1737,7 @@ oracleProperty({
       `    uri: https://${plan.mcpName}.example.test/mcp`,
       "",
     ].join("\n");
+    const releaseHome = await lockHome();
     try {
       mkdirSync(join(goosePath, ".."), { recursive: true });
       writeFileSync(goosePath, initialYaml);
@@ -1153,8 +1752,23 @@ oracleProperty({
         url: "https://overwrite.example.test/mcp",
       });
       const yamlAfterProtected = readFileSync(goosePath, "utf-8");
+      const extEntry = () =>
+        (
+          parseYaml(readFileSync(goosePath, "utf-8")) as {
+            extensions?: Record<string, unknown>;
+          }
+        ).extensions?.[plan.extName] ?? null;
+      const upMcp = upsertServer("goose", plan.mcpName, {
+        type: "http",
+        url: plan.updatedUrl,
+      });
+      const [gooseAfterUpdate] = await listInstalledServers({
+        global: true,
+        agents: ["goose"],
+      });
+      const extEntryAfterUpdate = extEntry();
       const rmMcp = removeServer("goose", plan.mcpName);
-      const yamlAfterMcpRemove = readFileSync(goosePath, "utf-8");
+      const extEntryAfterRemove = extEntry();
 
       mkdirSync(join(cwd, ".cursor"), { recursive: true });
       writeFileSync(
@@ -1175,14 +1789,21 @@ oracleProperty({
         removeNonMcp: { success: rmExt.success, removed: rmExt.removed },
         upsertNonMcpOk: upExt.success,
         yamlUnchangedAfterProtectedOps: yamlAfterProtected === initialYaml,
+        updateMcpOk: upMcp.success,
+        listedAfterUpdate: (gooseAfterUpdate?.servers ?? []).map((s) => [
+          s.serverName,
+          s.identity,
+        ]),
+        extEntryAfterUpdate,
         removeMcpRemoved: rmMcp.removed,
-        nonMcpStillInYaml: yamlAfterMcpRemove.includes(`${plan.extName}:`),
+        extEntryAfterRemove,
         cursorListsBuiltinType: (cursor?.servers ?? []).some(
           (s) => s.serverName === "x",
         ),
       });
     } finally {
       rmSync(goosePath, { force: true });
+      releaseHome();
       rmSync(cwd, { recursive: true, force: true });
     }
   },
@@ -1212,6 +1833,25 @@ oracleProperty({
                 value: {
                   ...(o.value as Record<string, unknown>),
                   listedNames: ["developer", "neon"],
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "Goose MCP update keeps the old URL",
+      law: "A4 Goose non-MCP extension isolation",
+      history: { constructed: "Goose platform extension" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "gooseExt"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  ...(o.value as Record<string, unknown>),
+                  listedAfterUpdate: [
+                    ["github", "https://github.example.test/mcp"],
+                  ],
                 },
               }
             : o,
@@ -1282,9 +1922,10 @@ oracleProperty({
     const home = process.env.HOME!;
     const claudeDir = join(home, ".claude");
     const claudeJson = join(home, ".claude.json");
-    rmSync(claudeDir, { recursive: true, force: true });
-    rmSync(claudeJson, { force: true });
+    const releaseHome = await lockHome();
     try {
+      rmSync(claudeDir, { recursive: true, force: true });
+      rmSync(claudeJson, { force: true });
       const up = upsertServer(
         "claude-code",
         plan.serverName,
@@ -1315,6 +1956,7 @@ oracleProperty({
     } finally {
       rmSync(claudeDir, { recursive: true, force: true });
       rmSync(claudeJson, { force: true });
+      releaseHome();
     }
   },
   timeout: TIMEOUT,
@@ -1502,12 +2144,13 @@ oracleProperty({
     const configDir = dirname(configPath);
     const { config } = buildTransportCaseConfig(plan.transportCase);
     const original = `{\n  "mcpServers": { "existing": { "command": "npx" } }\n}\n`;
-    rmSync(configDir, { recursive: true, force: true });
-    if (plan.existingFile) {
-      mkdirSync(configDir, { recursive: true });
-      writeFileSync(configPath, original, "utf-8");
-    }
+    const releaseHome = await lockHome();
     try {
+      rmSync(configDir, { recursive: true, force: true });
+      if (plan.existingFile) {
+        mkdirSync(configDir, { recursive: true });
+        writeFileSync(configPath, original, "utf-8");
+      }
       const classifiedTransport = serverTransport(config);
       const supportedByDesktop = isTransportSupported(
         "claude-desktop",
@@ -1557,6 +2200,7 @@ oracleProperty({
       });
     } finally {
       rmSync(configDir, { recursive: true, force: true });
+      releaseHome();
     }
   },
   timeout: TIMEOUT,
