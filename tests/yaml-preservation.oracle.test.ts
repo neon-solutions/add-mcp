@@ -6,34 +6,69 @@ Hermes Agent (`~/.hermes/config.yaml`, YAML 1.1, `mcp_servers`) and Goose
 ```ts
 writeYamlConfig(path, { mcp_servers: { neon: { url } } }, "mcp_servers", "1.1")
 // → file parses to old data with only mcp_servers.neon set; unrelated comments stay
+writeYamlConfig(path, { mcp_servers: { neon: { url, env: { FLAG: "on" } } } }, "mcp_servers", "1.1")
+// → Hermes reads FLAG as the string "on"; an unquoted `debug: on` elsewhere still reads true
 removeYamlConfigKey(path, "mcp_servers", "neon", "1.1")
 // → file parses to old data without mcp_servers.neon; unrelated comments stay
+writeYamlConfig(path, config, "mcp_servers", "1.2") // → throws "Change it by hand" when mcp_servers is an alias or uses a << merge key
 ```
+
+The same bytes mean different values to the two agents. Hermes reads with
+PyYAML, so an unquoted `on` is `true`, `1:20` is 80, `017` is 15, and
+`2026-10-23` is a date, while `0:20` and `0o17` stay strings. Goose reads YAML
+1.2's core schema, where `on`, `1:20`, and `2026-10-23` are strings, `017` is
+17, and `0o17` is 15. A new string must be written so that the agent reads it
+back as that string, and every value already in the file must keep the value
+its agent reads.
 
 Laws:
 - Y1, upsert keeps unrelated YAML data and comments. For every valid block-style
   YAML config file (missing, empty, map absent, empty map `{}`, or existing
-  servers) and every safe server name, `writeYamlConfig` writes valid YAML that
-  parses to the previous document with only the target entry replaced, keeping
-  all comments outside the server map and inside untouched sibling entries.
+  servers) and every safe server name, `writeYamlConfig` writes YAML that the
+  agent's YAML version reads as the previous document with only the target
+  entry replaced and its new strings read back as written, keeps all comments
+  outside the server map and inside untouched sibling entries, and
+  `readYamlConfig` returns that same document.
 - Y2, remove keeps unrelated YAML data and comments. For every valid block-style
-  YAML config file, `removeYamlConfigKey` removes only the target entry when
-  present, leaves unrelated keys and comments intact, and leaves a missing file
+  YAML config file, `removeYamlConfigKey` leaves a file that the agent's YAML
+  version reads as the previous document without the target entry, keeps all
+  comments outside the server map and inside the remaining entries,
+  `readYamlConfig` returns that same document, and a missing file stays
   missing.
-- Y3, invalid or flow-style YAML is refused without modifying bytes. On malformed
-  YAML, a non-object top level, or a flow-style server map (`mcp_servers: { a: ... }`),
-  both `writeYamlConfig` and `removeYamlConfigKey` throw an error and leave the
-  file byte-identical.
+- Y3, invalid or uneditable YAML is refused without modifying bytes. On
+  malformed YAML, a non-object top level, or a server map that add-mcp does not
+  edit (a non-empty flow map, an alias, or a map that uses a `<<` merge key on
+  itself or on the document root above it), both `writeYamlConfig` and
+  `removeYamlConfigKey` throw and leave the file byte-identical; for an
+  uneditable server map the error says to change it by hand.
+
+The model types each unquoted scalar with the rules of the agent's YAML
+version (`typePlain`) and expects every string the steps write to read back as
+itself. The driver reads each written file as the agent would: yaml parses the
+structure only, under its failsafe schema, and `typePlain` types every plain
+scalar. It also observes `readYamlConfig`, the reader that add-mcp's list and
+sync use. The histories put unquoted version-divergent scalars beside the
+server map, inside stored server entries, and in a YAML 1.1 `<<` merge outside
+the server map, and the steps write strings such as `on`, `0o17`, and `1:20`.
 
 Limits. Document-end markers (`...`), next-line empty mappings
 (`mcp_servers:\n  {}`), unquoted YAML 1.1 boolean-like keys (`on`, `yes`, `no`,
 `off`, `true`, `false`), and indented comments inside empty maps are excluded
-from Y1/Y2 inputs.
+from Y1/Y2 inputs. Unquoted `019`, exponent floats without a dot (`1e3`),
+`-.5`, and `y`/`n` are not generated as stored scalars: in YAML 1.1 files
+`readYamlConfig` reads them as 19, 1000, -0.5, and `true`/`false`, where PyYAML
+reads strings. They are generated as written strings. `=` and `<<` are not
+generated as written strings: YAML 1.1 writes emit them unquoted, and PyYAML
+resolves them to the `value` and `merge` types, which its safe loader refuses.
+`<<` merge keys outside the server map are generated only in YAML 1.1 files:
+`readYamlConfig` also merges them in Goose files, and YAML 1.2's core schema
+has no merge type. Stored timestamps are generated only as `2026-10-23` and
+`2026-10-23T10:00:00Z`.
 */
 
 import "./home-sandbox.mjs";
 import fc from "fast-check";
-import { parse as parseYaml } from "yaml";
+import { parseDocument, visit } from "yaml";
 import {
   existsSync,
   mkdtempSync,
@@ -43,6 +78,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   differs,
   oracleProperty,
@@ -61,16 +97,30 @@ import {
 
 type YamlVersion = "1.1" | "1.2";
 
+/** A value the start file writes unquoted, for the agent's YAML version to type. */
+interface Plain {
+  readonly plain: string;
+}
+
+type StoredValue = string | number | boolean | Plain;
+
+/** What a reader yields for one scalar; a timestamp is its UTC instant, to the millisecond. */
+type Typed = string | number | boolean | null | { readonly timestamp: string };
+
 interface StoredServer {
   readonly name: string;
   readonly url: string;
   readonly comment: boolean;
+  /** Written unquoted as `env.FLAG`. */
+  readonly flag: string | null;
 }
 
 interface Step {
   readonly kind: "upsert" | "remove";
   readonly name: string;
   readonly url: string;
+  /** The string an upsert writes as `env.FLAG`. */
+  readonly flag: string | null;
 }
 
 interface History {
@@ -78,11 +128,20 @@ interface History {
   readonly configKey: "mcp_servers" | "extensions";
   readonly filePresent: boolean;
   readonly mapMode: "absent" | "empty-inline" | "entries";
-  readonly rest: ReadonlyArray<readonly [string, string | number | boolean]>;
+  readonly rest: ReadonlyArray<readonly [string, StoredValue]>;
+  /** The unquoted value inside a `<<` merge block outside the server map. */
+  readonly merge: string | null;
   readonly servers: ReadonlyArray<StoredServer>;
   readonly topComment: boolean;
   readonly tailComment: boolean;
   readonly steps: ReadonlyArray<Step>;
+}
+
+interface MergeBlock {
+  readonly anchorKey: string;
+  readonly mergingKey: string;
+  readonly anchor: ReadonlyArray<readonly [string, StoredValue]>;
+  readonly own: ReadonlyArray<readonly [string, StoredValue]>;
 }
 
 interface Plan {
@@ -92,20 +151,23 @@ interface Plan {
   readonly startServers: ReadonlyArray<{
     readonly name: string;
     readonly url: string;
+    readonly flag: string | null;
     readonly marker: number | null;
   }>;
-  readonly rest: ReadonlyArray<readonly [string, string | number | boolean]>;
+  readonly rest: ReadonlyArray<readonly [string, StoredValue]>;
+  readonly merge: MergeBlock | null;
   readonly outsideMarkers: ReadonlyArray<number>;
   readonly steps: ReadonlyArray<Step>;
 }
 
 interface ExpectedStep {
-  readonly servers: ReadonlyArray<readonly [string, string]>;
+  readonly servers: ReadonlyArray<readonly [string, Record<string, unknown>]>;
   readonly outsideMarkers: ReadonlyArray<number>;
   readonly siblingMarkers: ReadonlyArray<number>;
 }
 
 interface Expected {
+  readonly document: Record<string, unknown>;
   readonly steps: ReadonlyArray<ExpectedStep>;
 }
 
@@ -126,15 +188,171 @@ const SAFE_KEYS = [
   "debug",
 ] as const;
 
+/**
+ * Scalars the start file stores unquoted. Each one reads the same under the
+ * YAML 1.1 type repository, PyYAML, and `readYamlConfig`'s 1.1 schema; most
+ * read differently under YAML 1.2.
+ */
+const PLAIN_TOKENS = [
+  "on",
+  "off",
+  "yes",
+  "No",
+  "ON",
+  "1:20",
+  "-1:20",
+  "1:20:30",
+  "190:20",
+  "0:20",
+  "1:20.5",
+  "2026-10-23",
+  "2026-10-23T10:00:00Z",
+  "017",
+  "0o17",
+  "0x1F",
+  "1_000",
+  "0b101",
+  "+12",
+  "1.5",
+  "~",
+  "True",
+  "12",
+] as const;
+
+/** Strings the steps write; the agent must read each one back as itself. */
+const WRITTEN_STRINGS = [
+  ...PLAIN_TOKENS,
+  "019",
+  "1e3",
+  "y",
+  "n",
+  "-.5",
+  ".inf",
+  "-.inf",
+  ".nan",
+  "2026-10-23 10:00:00",
+  "2026-10-23T10:00:00+02:00",
+  "2026-1-2 3:04:05",
+  "",
+  "plain text",
+] as const;
+
 const marker = (n: number) => `oracle-yaml-comment-${n}`;
 
 const byKey = (a: readonly [string, unknown], b: readonly [string, unknown]) =>
   a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
 
-function yamlScalar(v: string | number | boolean): string {
+const isPlain = (v: StoredValue): v is Plain => typeof v === "object";
+
+function yamlScalar(v: StoredValue): string {
+  if (isPlain(v)) return v.plain;
   if (typeof v === "string") return JSON.stringify(v);
   return String(v);
 }
+
+type Rule = readonly [RegExp, (s: string) => Typed];
+
+const signed = (s: string, digits: string, radix: number) =>
+  (s.startsWith("-") ? -1 : 1) * parseInt(digits.replace(/_/g, ""), radix);
+
+const base60 = (s: string) => {
+  const [whole, fraction = ""] = s.replace(/^[-+]/, "").split(".");
+  const value =
+    whole!
+      .split(":")
+      .reduce((total, part) => total * 60 + Number(part.replace(/_/g, "")), 0) +
+    Number(`0.${fraction.replace(/_/g, "") || "0"}`);
+  return s.startsWith("-") ? -value : value;
+};
+
+const infinity = (s: string) => (s.startsWith("-") ? -Infinity : Infinity);
+
+const TIMESTAMP_FIELDS =
+  /^(\d{4})-(\d\d?)-(\d\d?)(?:(?:[Tt]|[ \t]+)(\d\d?):(\d\d):(\d\d)(?:\.(\d*))?(?:[ \t]*(?:Z|([-+])(\d\d?)(?::(\d\d))?))?)?$/;
+
+/**
+ * Built with `Date.UTC` from the matched fields: a timestamp without a zone
+ * is UTC (the 1.1 timestamp type), and `new Date` reads the space-separated
+ * form as local time.
+ */
+const timestamp = (s: string) => {
+  const [, y, mo, d, h, mi, sec, fraction, sign, zh, zm] =
+    TIMESTAMP_FIELDS.exec(s)!;
+  const ms = Number((fraction ?? "").slice(0, 3).padEnd(3, "0"));
+  const offset =
+    sign === undefined
+      ? 0
+      : (sign === "-" ? -1 : 1) * (Number(zh) * 60 + Number(zm ?? 0));
+  const utc =
+    Date.UTC(+y!, +mo! - 1, +d!, +(h ?? 0), +(mi ?? 0), +(sec ?? 0), ms) -
+    offset * 60_000;
+  return { timestamp: new Date(utc).toISOString() };
+};
+
+/**
+ * PyYAML's implicit resolvers, the reader Hermes uses. They follow the YAML
+ * 1.1 type repository (yaml.org/type) with two differences: `y`, `Y`, `n`,
+ * and `N` stay strings, and a float needs a digit before its dot unless it is
+ * unsigned (`.5` is a float, `-.5` a string). Base 60 needs a first digit 1-9
+ * (Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: Hermes files
+ * follow PyYAML's sexagesimal rule (#137)). PyYAML resolves a plain `=` to
+ * the 1.1 `value` type and a plain `<<` to the `merge` type in any position,
+ * and its safe loader refuses both as values.
+ */
+const YAML_11: ReadonlyArray<Rule> = [
+  [/^(?:~|null|Null|NULL|)$/, () => null],
+  [/^(?:yes|Yes|YES|true|True|TRUE|on|On|ON)$/, () => true],
+  [/^(?:no|No|NO|false|False|FALSE|off|Off|OFF)$/, () => false],
+  [/^[-+]?0b[01_]+$/, (s) => signed(s, s.replace(/^[-+]?0b/, ""), 2)],
+  [/^[-+]?0[0-7_]+$/, (s) => signed(s, s.replace(/^[-+]/, ""), 8)],
+  [/^[-+]?(?:0|[1-9][0-9_]*)$/, (s) => signed(s, s.replace(/^[-+]/, ""), 10)],
+  [/^[-+]?0x[0-9a-fA-F_]+$/, (s) => signed(s, s.replace(/^[-+]?0x/, ""), 16)],
+  [/^[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+$/, base60],
+  [/^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*$/, base60],
+  [
+    /^(?:[-+]?[0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)(?:[eE][-+][0-9]+)?$/,
+    (s) => Number(s.replace(/_/g, "")),
+  ],
+  [/^[-+]?\.(?:inf|Inf|INF)$/, infinity],
+  [/^\.(?:nan|NaN|NAN)$/, () => NaN],
+  [/^\d{4}-\d\d-\d\d$/, timestamp],
+  [
+    /^\d{4}-\d\d?-\d\d?(?:[Tt]|[ \t]+)\d\d?:\d\d:\d\d(?:\.\d*)?(?:[ \t]*(?:Z|[-+]\d\d?(?::\d\d)?))?$/,
+    timestamp,
+  ],
+  [
+    /^(?:=|<<)$/,
+    (s) => {
+      throw new Error(
+        `PyYAML's safe loader refuses an unquoted ${s} (the YAML 1.1 ${s === "=" ? "value" : "merge"} type)`,
+      );
+    },
+  ],
+];
+
+/** YAML 1.2.2 §10.3.2, the core schema's tag resolution. */
+const YAML_12: ReadonlyArray<Rule> = [
+  [/^(?:~|null|Null|NULL|)$/, () => null],
+  [/^(?:true|True|TRUE)$/, () => true],
+  [/^(?:false|False|FALSE)$/, () => false],
+  [/^[-+]?[0-9]+$/, Number],
+  [/^0o[0-7]+$/, (s) => parseInt(s.slice(2), 8)],
+  [/^0x[0-9a-fA-F]+$/, (s) => parseInt(s.slice(2), 16)],
+  [/^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?$/, Number],
+  [/^[-+]?\.(?:inf|Inf|INF)$/, infinity],
+  [/^\.(?:nan|NaN|NAN)$/, () => NaN],
+];
+
+/** The value an agent reads for an unquoted scalar; anything no rule matches is a string. */
+function typePlain(source: string, version: YamlVersion): Typed {
+  const rule = (version === "1.1" ? YAML_11 : YAML_12).find(([pattern]) =>
+    pattern.test(source),
+  );
+  return rule ? rule[1](source) : source;
+}
+
+const divergent = (source: string) =>
+  !isDeepStrictEqual(typePlain(source, "1.1"), typePlain(source, "1.2"));
 
 const YAML_URLS = [
   "https://mcp.neon.tech/mcp",
@@ -163,15 +381,18 @@ const grammar = fc.record<History>({
         fc.constantFrom("gpt-4", "anthropic", "dark", "v1"),
         fc.integer({ min: 0, max: 1000 }),
         fc.boolean(),
+        fc.record({ plain: fc.constantFrom(...PLAIN_TOKENS) }),
       ),
     ),
     { selector: (e) => e[0], maxLength: 3 },
   ),
+  merge: fc.option(fc.constantFrom(...PLAIN_TOKENS)),
   servers: fc.uniqueArray(
     fc.record({
       name: fc.constantFrom(...SAFE_NAMES),
       url: fc.constantFrom(...YAML_URLS),
       comment: fc.boolean(),
+      flag: fc.option(fc.constantFrom(...PLAIN_TOKENS)),
     }),
     { selector: (s) => s.name, maxLength: 3 },
   ),
@@ -182,10 +403,25 @@ const grammar = fc.record<History>({
       kind: fc.constantFrom("upsert" as const, "remove" as const),
       name: fc.constantFrom(...SAFE_NAMES),
       url: fc.constantFrom(...YAML_URLS),
+      flag: fc.option(fc.constantFrom(...WRITTEN_STRINGS)),
     }),
     { minLength: 1, maxLength: 4 },
   ),
 });
+
+/** A merge block exists only in YAML 1.1 files (see the limits). */
+function mergeBlock(history: History): MergeBlock | null {
+  if (history.merge === null || history.version !== "1.1") return null;
+  return {
+    anchorKey: "defaults",
+    mergingKey: "profile",
+    anchor: [
+      ["model", "gpt-4"],
+      ["stream", { plain: history.merge }],
+    ],
+    own: [["model", "claude"]],
+  };
+}
 
 function resolve(history: History): Plan {
   if (!history.filePresent) {
@@ -195,6 +431,7 @@ function resolve(history: History): Plan {
       startText: null,
       startServers: [],
       rest: [],
+      merge: null,
       outsideMarkers: [],
       steps: history.steps,
     };
@@ -210,12 +447,15 @@ function resolve(history: History): Plan {
   for (const [k, v] of history.rest) {
     lines.push(`${k}: ${yamlScalar(v)}`);
   }
+  const merge = mergeBlock(history);
+  if (merge) {
+    lines.push(`${merge.anchorKey}: &${merge.anchorKey}`);
+    for (const [k, v] of merge.anchor) lines.push(`  ${k}: ${yamlScalar(v)}`);
+    lines.push(`${merge.mergingKey}:`, `  <<: *${merge.anchorKey}`);
+    for (const [k, v] of merge.own) lines.push(`  ${k}: ${yamlScalar(v)}`);
+  }
 
-  const startServers: Array<{
-    readonly name: string;
-    readonly url: string;
-    readonly marker: number | null;
-  }> = [];
+  const startServers: Array<Plan["startServers"][number]> = [];
 
   if (history.mapMode === "empty-inline") {
     lines.push(`${history.configKey}: {}`);
@@ -229,7 +469,8 @@ function resolve(history: History): Plan {
         lines.push(`    # ${marker(m)}`);
       }
       lines.push(`    url: ${s.url}`);
-      startServers.push({ name: s.name, url: s.url, marker: m });
+      if (s.flag !== null) lines.push("    env:", `      FLAG: ${s.flag}`);
+      startServers.push({ name: s.name, url: s.url, flag: s.flag, marker: m });
     }
   }
 
@@ -245,24 +486,62 @@ function resolve(history: History): Plan {
     startText,
     startServers,
     rest: history.rest,
+    merge,
     outsideMarkers,
     steps: history.steps,
   };
 }
 
+/**
+ * A stored value reads as its agent's YAML version types it; a quoted one
+ * stays a string. A YAML 1.1 merge gives the merging map the anchored keys,
+ * and its own keys win (the 1.1 merge type). An upsert replaces the whole
+ * entry, and its strings read back as written: the agent's version decides
+ * how they must be written, not what they mean (Decision by Andre Landgraf
+ * (GitHub andrelandgraf), 2026-10-23: new entries are serialized in the
+ * agent's YAML version (#137)).
+ */
 function model(plan: Plan): Expected {
-  const installed = new Map<string, { url: string; marker: number | null }>(
-    plan.startServers.map((s) => [s.name, { url: s.url, marker: s.marker }]),
+  const read = (v: StoredValue) =>
+    isPlain(v) ? typePlain(v.plain, plan.version) : v;
+  const map = (entries: ReadonlyArray<readonly [string, StoredValue]>) =>
+    Object.fromEntries(entries.map(([k, v]) => [k, read(v)]));
+  const document: Record<string, unknown> = map(plan.rest);
+  if (plan.merge) {
+    const anchor = map(plan.merge.anchor);
+    document[plan.merge.anchorKey] = anchor;
+    document[plan.merge.mergingKey] = { ...anchor, ...map(plan.merge.own) };
+  }
+
+  const entry = (url: string, flag: Typed | undefined) =>
+    flag === undefined ? { url } : { url, env: { FLAG: flag } };
+  const installed = new Map<
+    string,
+    { entry: Record<string, unknown>; marker: number | null }
+  >(
+    plan.startServers.map((s) => [
+      s.name,
+      {
+        entry: entry(
+          s.url,
+          s.flag === null ? undefined : typePlain(s.flag, plan.version),
+        ),
+        marker: s.marker,
+      },
+    ]),
   );
   const steps = plan.steps.map((step) => {
     if (step.kind === "upsert") {
-      installed.set(step.name, { url: step.url, marker: null });
+      installed.set(step.name, {
+        entry: entry(step.url, step.flag ?? undefined),
+        marker: null,
+      });
     } else {
       installed.delete(step.name);
     }
     return {
       servers: [...installed.entries()]
-        .map(([k, v]) => [k, v.url] as const)
+        .map(([k, v]) => [k, v.entry] as const)
         .sort(byKey),
       outsideMarkers: plan.outsideMarkers,
       siblingMarkers: [...installed.values()]
@@ -270,7 +549,7 @@ function model(plan: Plan): Expected {
         .sort((a, b) => a - b),
     };
   });
-  return { steps };
+  return { document, steps };
 }
 
 const STATES = {
@@ -286,6 +565,10 @@ const STATES = {
   mapEmptied: "remove last server",
   outsideComment: "comment outside server map",
   siblingComment: "comment inside sibling server",
+  divergentOutside: "version-divergent plain scalar outside server map",
+  divergentStored: "version-divergent plain scalar in stored server",
+  retypedWrite: "written string that reads as another type unquoted",
+  mergeOutside: "merge key outside server map",
 } as const;
 const ALL_STATES: ReadonlyArray<string> = Object.values(STATES);
 
@@ -297,6 +580,14 @@ function reached(plan: Plan): Array<string> {
     s.add(STATES.emptyInline);
   else if (plan.startServers.length === 0) s.add(STATES.mapAbsent);
   if (plan.outsideMarkers.length > 0) s.add(STATES.outsideComment);
+  if (plan.merge) s.add(STATES.mergeOutside);
+  const outsidePlain = [
+    ...plan.rest.map(([, v]) => v),
+    ...(plan.merge?.anchor.map(([, v]) => v) ?? []),
+  ].flatMap((v) => (isPlain(v) ? [v.plain] : []));
+  if (outsidePlain.some(divergent)) s.add(STATES.divergentOutside);
+  if (plan.startServers.some((x) => x.flag !== null && divergent(x.flag)))
+    s.add(STATES.divergentStored);
 
   const names = new Set(plan.startServers.map((x) => x.name));
   const commented = new Set(
@@ -308,6 +599,11 @@ function reached(plan: Plan): Array<string> {
     if (step.kind === "upsert") {
       s.add(names.has(step.name) ? STATES.upsertExisting : STATES.upsertNew);
       names.add(step.name);
+      if (
+        step.flag !== null &&
+        typePlain(step.flag, plan.version) !== step.flag
+      )
+        s.add(STATES.retypedWrite);
     } else {
       s.add(names.has(step.name) ? STATES.removePresent : STATES.removeAbsent);
       if (names.delete(step.name) && names.size === 0) s.add(STATES.mapEmptied);
@@ -335,67 +631,114 @@ function extractMarkers(text: string): ReadonlyArray<number> {
   return out.sort((a, b) => a - b);
 }
 
-async function driver(
-  plan: Plan,
-  observe: (checkpoint: string, value: unknown) => void,
-) {
-  const dir = mkdtempSync(join(tmpdir(), "add-mcp-yaml-oracle-"));
-  try {
-    const path = join(dir, "config.yaml");
-    if (plan.startText !== null) {
-      writeFileSync(path, plan.startText);
-    }
-    for (const [i, step] of plan.steps.entries()) {
-      let threw: string | undefined;
-      try {
-        if (step.kind === "upsert") {
-          writeYamlConfig(
-            path,
-            { [plan.configKey]: { [step.name]: { url: step.url } } },
-            plan.configKey,
-            plan.version,
-          );
-        } else {
-          removeYamlConfigKey(path, plan.configKey, step.name, plan.version);
-        }
-      } catch (err) {
-        threw = err instanceof Error ? err.message : String(err);
-      }
-
-      const exists = existsSync(path);
-      let parsed: Record<string, unknown> | undefined;
-      let readBack: Record<string, unknown> | undefined;
-      let parseError: string | undefined;
-      let markers: ReadonlyArray<number> = [];
-      if (exists) {
-        const raw = readFileSync(path, "utf-8");
-        markers = extractMarkers(raw);
-        try {
-          const doc = parseYaml(raw, { version: plan.version });
-          parsed =
-            doc && typeof doc === "object" && !Array.isArray(doc)
-              ? (doc as Record<string, unknown>)
-              : {};
-          readBack = readYamlConfig(path, plan.version);
-        } catch (err) {
-          parseError = err instanceof Error ? err.message : String(err);
-        }
-      }
-
-      observe("step", {
-        step: i,
-        ...(threw ? { threw } : {}),
-        exists,
-        ...(parsed ? { parsed } : {}),
-        ...(readBack ? { readBack } : {}),
-        ...(parseError ? { parseError } : {}),
-        markers,
-      } satisfies StepObs);
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+/**
+ * Reads a file as the agent would. yaml supplies only the structure (its
+ * failsafe schema keeps every scalar a string, and resolves `<<` merges in
+ * YAML 1.1, which has the merge type); `typePlain` types each unquoted value.
+ * Keys stay strings, which the limits make true in both versions.
+ */
+function readAsAgent(text: string, version: YamlVersion): unknown {
+  const doc = parseDocument(text, {
+    version,
+    schema: "failsafe",
+    merge: version === "1.1",
+  });
+  const [error] = doc.errors;
+  if (error) throw new Error(`${error.code}: ${error.message}`);
+  visit(doc, {
+    Scalar(key, node) {
+      if (
+        key !== "key" &&
+        !node.tag &&
+        node.type === "PLAIN" &&
+        typeof node.value === "string"
+      )
+        node.value = typePlain(node.value, version);
+    },
+  });
+  return doc.toJS();
 }
+
+/** yaml returns a 1.1 timestamp as a Date, which is not observation data. */
+function asData(value: unknown): unknown {
+  if (value instanceof Date) return { timestamp: value.toISOString() };
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, asData(v)]),
+    );
+  return value;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+/** `edit` rewrites the file after each production call, for calibrations only. */
+const driverWith =
+  (edit?: (text: string) => string) =>
+  async (plan: Plan, observe: (checkpoint: string, value: unknown) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "add-mcp-yaml-oracle-"));
+    try {
+      const path = join(dir, "config.yaml");
+      if (plan.startText !== null) {
+        writeFileSync(path, plan.startText);
+      }
+      for (const [i, step] of plan.steps.entries()) {
+        let threw: string | undefined;
+        try {
+          if (step.kind === "upsert") {
+            const entry =
+              step.flag === null
+                ? { url: step.url }
+                : { url: step.url, env: { FLAG: step.flag } };
+            writeYamlConfig(
+              path,
+              { [plan.configKey]: { [step.name]: entry } },
+              plan.configKey,
+              plan.version,
+            );
+          } else {
+            removeYamlConfigKey(path, plan.configKey, step.name, plan.version);
+          }
+        } catch (err) {
+          threw = err instanceof Error ? err.message : String(err);
+        }
+        if (edit && existsSync(path))
+          writeFileSync(path, edit(readFileSync(path, "utf-8")));
+
+        const exists = existsSync(path);
+        let parsed: Record<string, unknown> | undefined;
+        let readBack: Record<string, unknown> | undefined;
+        let parseError: string | undefined;
+        let markers: ReadonlyArray<number> = [];
+        if (exists) {
+          const raw = readFileSync(path, "utf-8");
+          markers = extractMarkers(raw);
+          try {
+            parsed = asRecord(readAsAgent(raw, plan.version));
+            readBack = asRecord(asData(readYamlConfig(path, plan.version)));
+          } catch (err) {
+            parseError = err instanceof Error ? err.message : String(err);
+          }
+        }
+
+        observe("step", {
+          step: i,
+          ...(threw ? { threw } : {}),
+          exists,
+          ...(parsed ? { parsed } : {}),
+          ...(readBack ? { readBack } : {}),
+          ...(parseError ? { parseError } : {}),
+          markers,
+        } satisfies StepObs);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+const driver = driverWith();
 
 function checkSteps(
   kindFilter: "upsert" | "remove",
@@ -453,25 +796,22 @@ function checkSteps(
     }
 
     const parsed = rec.parsed ?? {};
-    const expectedServersObj = Object.fromEntries(
-      exp.servers.map(([k, url]) => [k, { url }]),
-    );
-    const expectedBaseDoc = Object.fromEntries(plan.rest);
+    const expectedServersObj = Object.fromEntries(exp.servers);
     const hasConfigKey = Object.prototype.hasOwnProperty.call(
       parsed,
       plan.configKey,
     );
     const expectedDoc =
       exp.servers.length === 0 && !hasConfigKey
-        ? expectedBaseDoc
-        : { ...expectedBaseDoc, [plan.configKey]: expectedServersObj };
+        ? expected.document
+        : { ...expected.document, [plan.configKey]: expectedServersObj };
 
     const docDiff = differs(
       `step ${i} document`,
       lawName,
       parsed,
       expectedDoc,
-      "parsed YAML document does not match expected keys and servers",
+      "the agent's YAML version does not read the expected keys and servers",
     );
     if (docDiff) return docDiff;
 
@@ -482,8 +822,8 @@ function checkSteps(
     );
     const expectedReadDoc =
       exp.servers.length === 0 && !readHasConfigKey
-        ? expectedBaseDoc
-        : { ...expectedBaseDoc, [plan.configKey]: expectedServersObj };
+        ? expected.document
+        : { ...expected.document, [plan.configKey]: expectedServersObj };
     const readDiff = differs(
       `step ${i} readYamlConfig`,
       lawName,
@@ -525,13 +865,18 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
   {
     name: "YAML 1.1 upsert into missing file",
     enters: [STATES.v11, STATES.fileAbsent, STATES.upsertNew],
-    build: (base) => ({
+    build: (base): History => ({
       ...base,
       version: "1.1",
       configKey: "mcp_servers",
       filePresent: false,
       steps: [
-        { kind: "upsert", name: "neon", url: "https://mcp.neon.tech/mcp" },
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: null,
+        },
       ],
     }),
   },
@@ -543,7 +888,7 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
       STATES.outsideComment,
       STATES.upsertNew,
     ],
-    build: (base) => ({
+    build: (base): History => ({
       ...base,
       version: "1.2",
       configKey: "extensions",
@@ -553,67 +898,220 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
       tailComment: true,
       rest: [["provider", "anthropic"]],
       steps: [
-        { kind: "upsert", name: "neon", url: "https://mcp.neon.tech/mcp" },
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: null,
+        },
       ],
     }),
   },
   {
     name: "YAML 1.1 upsert into file without server map",
     enters: [STATES.v11, STATES.mapAbsent, STATES.upsertNew],
-    build: (base) => ({
+    build: (base): History => ({
       ...base,
       version: "1.1",
       filePresent: true,
       mapMode: "absent",
       rest: [["model", "gpt-4"]],
       steps: [
-        { kind: "upsert", name: "neon", url: "https://mcp.neon.tech/mcp" },
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: null,
+        },
       ],
     }),
   },
   {
     name: "replace existing server beside commented sibling",
     enters: [STATES.upsertExisting, STATES.siblingComment],
-    build: (base) => ({
+    build: (base): History => ({
       ...base,
       filePresent: true,
       mapMode: "entries",
       servers: [
-        { name: "keep", url: "https://example.com/mcp", comment: true },
-        { name: "neon", url: "https://mcp.neon.tech/mcp", comment: false },
+        {
+          name: "keep",
+          url: "https://example.com/mcp",
+          comment: true,
+          flag: null,
+        },
+        {
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          comment: false,
+          flag: null,
+        },
       ],
-      steps: [{ kind: "upsert", name: "neon", url: "https://new.example/mcp" }],
+      steps: [
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://new.example/mcp",
+          flag: null,
+        },
+      ],
     }),
   },
   {
     name: "remove present server beside commented sibling",
     enters: [STATES.removePresent, STATES.siblingComment],
-    build: (base) => ({
+    build: (base): History => ({
       ...base,
       filePresent: true,
       mapMode: "entries",
       servers: [
-        { name: "keep", url: "https://example.com/mcp", comment: true },
-        { name: "neon", url: "https://mcp.neon.tech/mcp", comment: false },
+        {
+          name: "keep",
+          url: "https://example.com/mcp",
+          comment: true,
+          flag: null,
+        },
+        {
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          comment: false,
+          flag: null,
+        },
       ],
       steps: [
-        { kind: "remove", name: "neon", url: "https://mcp.neon.tech/mcp" },
+        {
+          kind: "remove",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: null,
+        },
       ],
     }),
   },
   {
     name: "remove absent server and empty the map",
     enters: [STATES.removeAbsent, STATES.mapEmptied],
-    build: (base) => ({
+    build: (base): History => ({
       ...base,
       filePresent: true,
       mapMode: "entries",
       servers: [
-        { name: "neon", url: "https://mcp.neon.tech/mcp", comment: false },
+        {
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          comment: false,
+          flag: null,
+        },
       ],
       steps: [
-        { kind: "remove", name: "github", url: "https://mcp.neon.tech/mcp" },
-        { kind: "remove", name: "neon", url: "https://mcp.neon.tech/mcp" },
+        {
+          kind: "remove",
+          name: "github",
+          url: "https://mcp.neon.tech/mcp",
+          flag: null,
+        },
+        {
+          kind: "remove",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: null,
+        },
+      ],
+    }),
+  },
+  {
+    name: "YAML 1.1 writes retyped strings beside plain scalars and a merge key",
+    enters: [
+      STATES.v11,
+      STATES.divergentOutside,
+      STATES.divergentStored,
+      STATES.retypedWrite,
+      STATES.mergeOutside,
+      STATES.upsertNew,
+      STATES.removePresent,
+    ],
+    build: (base): History => ({
+      ...base,
+      version: "1.1",
+      configKey: "mcp_servers",
+      filePresent: true,
+      mapMode: "entries",
+      rest: [
+        ["debug", { plain: "on" }],
+        ["max_tokens", { plain: "1:20" }],
+      ],
+      merge: "2026-10-23",
+      servers: [
+        {
+          name: "keep",
+          url: "https://example.com/mcp",
+          comment: true,
+          flag: "017",
+        },
+      ],
+      steps: [
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: "on",
+        },
+        {
+          kind: "upsert",
+          name: "github",
+          url: "https://api.github.com/mcp",
+          flag: "1:20",
+        },
+        {
+          kind: "remove",
+          name: "keep",
+          url: "https://example.com/mcp",
+          flag: null,
+        },
+      ],
+    }),
+  },
+  {
+    name: "YAML 1.2 writes retyped strings beside plain scalars",
+    enters: [
+      STATES.v12,
+      STATES.divergentOutside,
+      STATES.divergentStored,
+      STATES.retypedWrite,
+      STATES.upsertNew,
+      STATES.removePresent,
+    ],
+    build: (base): History => ({
+      ...base,
+      version: "1.2",
+      configKey: "extensions",
+      filePresent: true,
+      mapMode: "entries",
+      rest: [
+        ["debug", { plain: "on" }],
+        ["theme", { plain: "017" }],
+      ],
+      servers: [
+        {
+          name: "keep",
+          url: "https://example.com/mcp",
+          comment: false,
+          flag: "1:20",
+        },
+      ],
+      steps: [
+        {
+          kind: "upsert",
+          name: "neon",
+          url: "https://mcp.neon.tech/mcp",
+          flag: "0o17",
+        },
+        {
+          kind: "remove",
+          name: "keep",
+          url: "https://example.com/mcp",
+          flag: null,
+        },
       ],
     }),
   },
@@ -621,12 +1119,15 @@ const CONSTRUCTED: ReadonlyArray<ConstructedHistory<History>> = [
 
 const replaceStep = (
   trace: ReadonlyArray<Observation>,
+  index: number,
   mutate: (obs: StepObs) => StepObs,
 ): ReadonlyArray<Observation> | undefined => {
-  const idx = trace.findIndex((o) => o.checkpoint === "step");
-  if (idx < 0) return undefined;
+  const at = trace.flatMap((o, i) => (o.checkpoint === "step" ? [i] : []))[
+    index
+  ];
+  if (at === undefined) return undefined;
   return trace.map((o, i) =>
-    i === idx
+    i === at
       ? { checkpoint: o.checkpoint, value: mutate(o.value as StepObs) }
       : o,
   );
@@ -635,19 +1136,23 @@ const replaceStep = (
 const RUNS = { runs: 20, fixedSeeds: [20261210], bases: 1 } as const;
 const TIMEOUT = 30_000;
 const LIMITS =
-  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs.";
+  "Document-end markers (...), next-line empty mappings (mcp_servers:\\n  {}), unquoted YAML 1.1 boolean-like keys (on/yes/no/off/true/false), and indented comments inside empty server maps are excluded from Y1/Y2 inputs. Unquoted 019, exponent floats without a dot (1e3), -.5, and y/n are not generated as stored scalars: in YAML 1.1 files readYamlConfig reads them as 19, 1000, -0.5, and true/false, where PyYAML reads strings; they are generated as written strings. = and << are not generated as written strings: YAML 1.1 writes emit them unquoted, and PyYAML resolves them to the value and merge types, which its safe loader refuses. << merge keys outside the server map are generated only in YAML 1.1 files: readYamlConfig also merges them in Goose files, and YAML 1.2's core schema has no merge type. Stored timestamps are generated only as 2026-10-23 and 2026-10-23T10:00:00Z.";
+const VERSION_AUTHORITY =
+  "Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: new entries are serialized in the agent's YAML version, 1.1 for Hermes (PyYAML, whose base-60 int needs a first digit 1-9) and 1.2 for Goose, and every other byte stays as written (#137). How each version types an unquoted scalar: PyYAML's implicit resolvers (the YAML 1.1 type repository, yaml.org/type, without y/n booleans and with dot-leading floats unsigned only) for Hermes, and YAML 1.2.2 §10.3.2 (core schema) for Goose.";
+
+const Y1 = "Y1 YAML upsert keeps unrelated data and comments";
+const Y2 = "Y2 YAML remove keeps unrelated data and comments";
 
 oracleProperty({
-  id: "Y1 YAML upsert keeps unrelated data and comments",
+  id: Y1,
   owns: [
     "src/formats/yaml.ts#writeYamlConfig",
     "src/formats/yaml.ts#readYamlConfig",
   ],
   law: {
     statement:
-      "For every valid block-style YAML 1.1 or 1.2 config file, writeYamlConfig updates only the target server entry, keeps all unrelated top-level keys, keeps comments outside the server map and inside untouched sibling servers, and agrees with readYamlConfig.",
-    authority:
-      "src/formats/yaml.ts header comment and tests/formats-remove.test.ts YAML preservation tests for Hermes Agent and Goose.",
+      "For every valid block-style YAML 1.1 or 1.2 config file, writeYamlConfig writes YAML that the agent's YAML version reads as the previous document with only the target server entry replaced and its new strings read back as written, keeps comments outside the server map and inside untouched sibling servers, and readYamlConfig returns that same document.",
+    authority: `src/formats/yaml.ts header comment and tests/formats-remove.test.ts YAML preservation tests for Hermes Agent and Goose. ${VERSION_AUTHORITY}`,
     limits: LIMITS,
   },
   histories: {
@@ -663,31 +1168,25 @@ oracleProperty({
   driver,
   timeout: TIMEOUT,
   check: (plan, trace, expected) =>
-    checkSteps(
-      "upsert",
-      "Y1 YAML upsert keeps unrelated data and comments",
-      plan,
-      trace,
-      expected,
-    ),
+    checkSteps("upsert", Y1, plan, trace, expected),
   calibrations: [
     {
       name: "outside comment dropped on upsert",
-      law: "Y1 YAML upsert keeps unrelated data and comments",
+      law: Y1,
       history: {
         constructed:
           "YAML 1.2 upsert into empty inline map with outside comments",
       },
-      corrupt: (trace) => replaceStep(trace, (s) => ({ ...s, markers: [] })),
+      corrupt: (trace) => replaceStep(trace, 0, (s) => ({ ...s, markers: [] })),
     },
     {
       name: "readYamlConfig mutates server URL while keeping name",
-      law: "Y1 YAML upsert keeps unrelated data and comments",
+      law: Y1,
       history: {
         constructed: "YAML 1.1 upsert into missing file",
       },
       corrupt: (trace) =>
-        replaceStep(trace, (s) => ({
+        replaceStep(trace, 0, (s) => ({
           ...s,
           readBack: {
             ...(s.readBack ?? {}),
@@ -697,30 +1196,84 @@ oracleProperty({
     },
     {
       name: "unexpected top-level key added to YAML document",
-      law: "Y1 YAML upsert keeps unrelated data and comments",
+      law: Y1,
       history: {
         constructed: "YAML 1.1 upsert into missing file",
       },
       corrupt: (trace) =>
-        replaceStep(trace, (s) => ({
+        replaceStep(trace, 0, (s) => ({
           ...s,
           parsed: { ...(s.parsed ?? {}), strayKey: true },
+        })),
+    },
+    {
+      name: "Hermes reads a new on written unquoted as true",
+      law: Y1,
+      history: {
+        constructed:
+          "YAML 1.1 writes retyped strings beside plain scalars and a merge key",
+      },
+      corrupt: (trace) =>
+        replaceStep(trace, 0, (s) => {
+          const servers = asRecord(s.parsed?.mcp_servers);
+          return {
+            ...s,
+            parsed: {
+              ...(s.parsed ?? {}),
+              mcp_servers: {
+                ...servers,
+                neon: { url: "https://mcp.neon.tech/mcp", env: { FLAG: true } },
+              },
+            },
+          };
+        }),
+    },
+    {
+      name: "Hermes file holds an unquoted =",
+      law: Y1,
+      difference: "value type",
+      history: {
+        constructed:
+          "YAML 1.1 writes retyped strings beside plain scalars and a merge key",
+      },
+      driver: driverWith((text) => text.replace('FLAG: "on"', "FLAG: =")),
+    },
+    {
+      name: "Hermes file holds an unquoted << value",
+      law: Y1,
+      difference: "merge type",
+      history: {
+        constructed:
+          "YAML 1.1 writes retyped strings beside plain scalars and a merge key",
+      },
+      driver: driverWith((text) => text.replace('FLAG: "on"', "FLAG: <<")),
+    },
+    {
+      name: "merged map loses the anchored keys",
+      law: Y1,
+      history: {
+        constructed:
+          "YAML 1.1 writes retyped strings beside plain scalars and a merge key",
+      },
+      corrupt: (trace) =>
+        replaceStep(trace, 1, (s) => ({
+          ...s,
+          readBack: { ...(s.readBack ?? {}), profile: { model: "claude" } },
         })),
     },
   ],
 });
 
 oracleProperty({
-  id: "Y2 YAML remove keeps unrelated data and comments",
+  id: Y2,
   owns: [
     "src/formats/yaml.ts#removeYamlConfigKey",
     "src/formats/yaml.ts#readYamlConfig",
   ],
   law: {
     statement:
-      "For every valid block-style YAML 1.1 or 1.2 config file, removeYamlConfigKey removes only the target entry when present, leaves unrelated keys and comments intact, and leaves a missing file missing.",
-    authority:
-      "src/formats/yaml.ts and tests/formats-remove.test.ts YAML removal tests.",
+      "For every valid block-style YAML 1.1 or 1.2 config file, removeYamlConfigKey leaves a file that the agent's YAML version reads as the previous document without the target entry, keeps comments outside the server map and inside the remaining entries, readYamlConfig returns that same document, and a missing file stays missing.",
+    authority: `src/formats/yaml.ts and tests/formats-remove.test.ts YAML removal tests. ${VERSION_AUTHORITY}`,
     limits: LIMITS,
   },
   histories: {
@@ -736,36 +1289,57 @@ oracleProperty({
   driver,
   timeout: TIMEOUT,
   check: (plan, trace, expected) =>
-    checkSteps(
-      "remove",
-      "Y2 YAML remove keeps unrelated data and comments",
-      plan,
-      trace,
-      expected,
-    ),
+    checkSteps("remove", Y2, plan, trace, expected),
   calibrations: [
     {
       name: "sibling comment dropped on remove",
-      law: "Y2 YAML remove keeps unrelated data and comments",
+      law: Y2,
       history: {
         constructed: "remove present server beside commented sibling",
       },
-      corrupt: (trace) => replaceStep(trace, (s) => ({ ...s, markers: [] })),
+      corrupt: (trace) => replaceStep(trace, 0, (s) => ({ ...s, markers: [] })),
+    },
+    {
+      name: "readYamlConfig types Goose's unquoted on as true",
+      law: Y2,
+      history: {
+        constructed: "YAML 1.2 writes retyped strings beside plain scalars",
+      },
+      corrupt: (trace) =>
+        replaceStep(trace, 1, (s) => ({
+          ...s,
+          readBack: { ...(s.readBack ?? {}), debug: true },
+        })),
     },
   ],
 });
 
-// Y3: Refusal on malformed, non-object, or flow-style YAML leaves bytes unchanged.
+// Y3: refusal of malformed, non-object, or uneditable server maps leaves bytes unchanged.
 interface RefuseHistory {
-  readonly kind: "malformed" | "non-object" | "flow-map";
+  readonly kind:
+    | "malformed"
+    | "non-object"
+    | "flow-map"
+    | "alias-map"
+    | "merge-map"
+    | "merge-root";
   readonly op: "upsert" | "remove";
   readonly version: YamlVersion;
+}
+
+interface RefusePlan extends RefuseHistory {
+  readonly body: string;
+  /** The server map is one add-mcp does not edit, so the error says to change it by hand. */
+  readonly uneditableMap: boolean;
 }
 
 const REFUSE_STATES = {
   malformed: "malformed YAML syntax",
   nonObject: "non-object YAML root",
   flowMap: "flow-style server map",
+  aliasMap: "aliased server map",
+  mergeMap: "server map with merge key",
+  mergeRoot: "merge key on the document root",
   opUpsert: "refused upsert",
   opRemove: "refused remove",
 } as const;
@@ -775,30 +1349,66 @@ const refuseArbitrary = fc.record<RefuseHistory>({
     "malformed" as const,
     "non-object" as const,
     "flow-map" as const,
+    "alias-map" as const,
+    "merge-map" as const,
+    "merge-root" as const,
   ),
   op: fc.constantFrom("upsert" as const, "remove" as const),
   version: fc.constantFrom("1.1" as const, "1.2" as const),
 });
 
-function refuseBody(kind: RefuseHistory["kind"]): string {
-  if (kind === "malformed") return "mcp_servers:\n  neon: [unterminated\n";
-  if (kind === "non-object") return "- item1\n- item2\n";
-  return "mcp_servers: { neon: { url: https://old.example } }\n";
-}
+const REFUSE_BODIES: Record<
+  RefuseHistory["kind"],
+  { readonly body: string; readonly uneditableMap: boolean }
+> = {
+  malformed: {
+    body: "mcp_servers:\n  neon: [unterminated\n",
+    uneditableMap: false,
+  },
+  "non-object": { body: "- item1\n- item2\n", uneditableMap: false },
+  "flow-map": {
+    body: "mcp_servers: { neon: { url: https://old.example } }\n",
+    uneditableMap: true,
+  },
+  "alias-map": {
+    body: "shared: &shared\n  neon:\n    url: https://old.example\nmcp_servers: *shared\n",
+    uneditableMap: true,
+  },
+  "merge-map": {
+    body: "shared: &shared\n  keep:\n    url: https://keep.example\nmcp_servers:\n  <<: *shared\n  neon:\n    url: https://old.example\n",
+    uneditableMap: true,
+  },
+  "merge-root": {
+    body: "defaults: &defaults\n  model: gpt-4\n<<: *defaults\nmcp_servers:\n  neon:\n    url: https://old.example\n",
+    uneditableMap: true,
+  },
+};
+
+const REFUSE_STATE_OF: Record<RefuseHistory["kind"], string> = {
+  malformed: REFUSE_STATES.malformed,
+  "non-object": REFUSE_STATES.nonObject,
+  "flow-map": REFUSE_STATES.flowMap,
+  "alias-map": REFUSE_STATES.aliasMap,
+  "merge-map": REFUSE_STATES.mergeMap,
+  "merge-root": REFUSE_STATES.mergeRoot,
+};
+
+const Y3 =
+  "Y3 YAML refuses invalid or uneditable configs without touching bytes";
 
 oracleProperty({
-  id: "Y3 YAML refuses invalid or flow-style configs without touching bytes",
+  id: Y3,
   owns: [
     "src/formats/yaml.ts#writeYamlConfig",
     "src/formats/yaml.ts#removeYamlConfigKey",
   ],
   law: {
     statement:
-      "On malformed YAML, a non-object root document, or a flow-style server map, writeYamlConfig and removeYamlConfigKey throw an error and leave the file bytes identical.",
+      "On malformed YAML, a non-object root document, or a server map that add-mcp does not edit (a non-empty flow map, an alias, or a map that uses a << merge key on itself or on the document root), writeYamlConfig and removeYamlConfigKey throw an error and leave the file bytes identical; for an uneditable server map the error says to change it by hand.",
     authority:
-      "src/formats/yaml.ts refuses uneditable YAML rather than silently rewriting or corrupting user config files.",
+      'src/formats/yaml.ts refuses uneditable YAML rather than silently rewriting or corrupting user config files. Decision by Andre Landgraf (GitHub andrelandgraf), 2026-10-23: server maps that are aliases, use << merge keys (including on an ancestor), or are non-empty flow maps are refused with "Change it by hand", in Goose files as well as Hermes files (#137).',
     limits:
-      "Covers malformed syntax, sequence root, and flow-style server map.",
+      "Covers malformed syntax, a sequence root, a non-empty flow-style server map, an aliased server map, and << merge keys on the server map or on the document root. Both agents' server maps are top-level keys, so the root is the only ancestor generated. The error text is checked only for uneditable server maps.",
   },
   histories: {
     arbitrary: refuseArbitrary,
@@ -811,28 +1421,93 @@ oracleProperty({
       {
         name: "refuse malformed YAML on upsert",
         enters: [REFUSE_STATES.malformed, REFUSE_STATES.opUpsert],
-        build: () => ({ kind: "malformed", op: "upsert", version: "1.1" }),
+        build: (): RefuseHistory => ({
+          kind: "malformed",
+          op: "upsert",
+          version: "1.1",
+        }),
       },
       {
         name: "refuse non-object YAML on remove",
         enters: [REFUSE_STATES.nonObject, REFUSE_STATES.opRemove],
-        build: () => ({ kind: "non-object", op: "remove", version: "1.2" }),
+        build: (): RefuseHistory => ({
+          kind: "non-object",
+          op: "remove",
+          version: "1.2",
+        }),
       },
       {
         name: "refuse flow-style map on upsert",
         enters: [REFUSE_STATES.flowMap, REFUSE_STATES.opUpsert],
-        build: () => ({ kind: "flow-map", op: "upsert", version: "1.1" }),
+        build: (): RefuseHistory => ({
+          kind: "flow-map",
+          op: "upsert",
+          version: "1.1",
+        }),
+      },
+      {
+        name: "refuse aliased server map on remove",
+        enters: [REFUSE_STATES.aliasMap, REFUSE_STATES.opRemove],
+        build: (): RefuseHistory => ({
+          kind: "alias-map",
+          op: "remove",
+          version: "1.1",
+        }),
+      },
+      {
+        name: "refuse aliased Goose server map on upsert",
+        enters: [REFUSE_STATES.aliasMap, REFUSE_STATES.opUpsert],
+        build: (): RefuseHistory => ({
+          kind: "alias-map",
+          op: "upsert",
+          version: "1.2",
+        }),
+      },
+      {
+        name: "refuse merge-key Goose server map on remove",
+        enters: [REFUSE_STATES.mergeMap, REFUSE_STATES.opRemove],
+        build: (): RefuseHistory => ({
+          kind: "merge-map",
+          op: "remove",
+          version: "1.2",
+        }),
+      },
+      {
+        name: "refuse merge-key server map on upsert",
+        enters: [REFUSE_STATES.mergeMap, REFUSE_STATES.opUpsert],
+        build: (): RefuseHistory => ({
+          kind: "merge-map",
+          op: "upsert",
+          version: "1.1",
+        }),
+      },
+      {
+        name: "refuse merge key on the Goose root on upsert",
+        enters: [REFUSE_STATES.mergeRoot, REFUSE_STATES.opUpsert],
+        build: (): RefuseHistory => ({
+          kind: "merge-root",
+          op: "upsert",
+          version: "1.2",
+        }),
+      },
+      {
+        name: "refuse merge key on the root on remove",
+        enters: [REFUSE_STATES.mergeRoot, REFUSE_STATES.opRemove],
+        build: (): RefuseHistory => ({
+          kind: "merge-root",
+          op: "remove",
+          version: "1.1",
+        }),
       },
     ],
   },
-  resolve: (h) => ({ ...h, body: refuseBody(h.kind) }),
-  model: (plan) => ({ expectedBytes: plan.body }),
+  resolve: (h): RefusePlan => ({ ...h, ...REFUSE_BODIES[h.kind] }),
+  model: (plan) => ({
+    expectedBytes: plan.body,
+    byHand: plan.uneditableMap,
+  }),
   reached: (plan) => [
-    plan.kind === "malformed"
-      ? REFUSE_STATES.malformed
-      : plan.kind === "non-object"
-        ? REFUSE_STATES.nonObject
-        : REFUSE_STATES.flowMap,
+    REFUSE_STATE_OF[plan.kind],
     plan.op === "upsert" ? REFUSE_STATES.opUpsert : REFUSE_STATES.opRemove,
   ],
   driver: async (plan, observe) => {
@@ -841,6 +1516,7 @@ oracleProperty({
       const path = join(dir, "config.yaml");
       writeFileSync(path, plan.body);
       let threw = false;
+      let byHand = false;
       try {
         if (plan.op === "upsert") {
           writeYamlConfig(
@@ -852,10 +1528,16 @@ oracleProperty({
         } else {
           removeYamlConfigKey(path, "mcp_servers", "neon", plan.version);
         }
-      } catch {
+      } catch (err) {
         threw = true;
+        byHand =
+          err instanceof Error && err.message.includes("Change it by hand");
       }
-      observe("result", { threw, afterBytes: readFileSync(path, "utf-8") });
+      observe("result", {
+        threw,
+        byHand,
+        afterBytes: readFileSync(path, "utf-8"),
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -863,28 +1545,71 @@ oracleProperty({
   timeout: TIMEOUT,
   check: (_plan, trace, expected) => {
     const rec = trace.find((o) => o.checkpoint === "result")?.value as
-      | { threw: boolean; afterBytes: string }
+      | { threw: boolean; byHand: boolean; afterBytes: string }
       | undefined;
     const diff = differs(
       "refusal",
-      "Y3 YAML refuses invalid or flow-style configs without touching bytes",
-      rec,
+      Y3,
+      rec && { threw: rec.threw, afterBytes: rec.afterBytes },
       { threw: true, afterBytes: expected.expectedBytes },
       "expected throw and byte-identical file",
     );
-    return diff ?? pass;
+    if (diff) return diff;
+    if (!expected.byHand) return pass;
+    return (
+      differs(
+        "refusal message",
+        Y3,
+        rec?.byHand,
+        true,
+        "the refusal of an uneditable server map does not say to change it by hand",
+      ) ?? pass
+    );
   },
   calibrations: [
     {
       name: "mutated bytes on refused edit",
-      law: "Y3 YAML refuses invalid or flow-style configs without touching bytes",
+      law: Y3,
       history: { constructed: "refuse malformed YAML on upsert" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "result"
             ? {
                 checkpoint: o.checkpoint,
-                value: { threw: true, afterBytes: "changed" },
+                value: { threw: true, byHand: false, afterBytes: "changed" },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "merge-key server map edited instead of refused",
+      law: Y3,
+      history: { constructed: "refuse merge-key Goose server map on remove" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "result"
+            ? {
+                checkpoint: o.checkpoint,
+                value: {
+                  threw: false,
+                  byHand: false,
+                  afterBytes:
+                    "shared: &shared\n  keep:\n    url: https://keep.example\nmcp_servers:\n  <<: *shared\n",
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "uneditable server map refused without the hand-edit message",
+      law: Y3,
+      history: { constructed: "refuse aliased server map on remove" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "result"
+            ? {
+                checkpoint: o.checkpoint,
+                value: { ...(o.value as object), byHand: false },
               }
             : o,
         ),
