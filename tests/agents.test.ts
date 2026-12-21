@@ -20,6 +20,7 @@ import {
   detectProjectAgents,
   isTransportSupported,
   buildAgentSelectionChoices,
+  filterAgentsByTransport,
 } from "../src/agents.js";
 import type { AgentType } from "../src/types.js";
 
@@ -821,6 +822,28 @@ test("buildAgentSelectionChoices orders detected, last selected, then remaining"
   const zedChoice = result.choices.find((choice) => choice.value === "zed");
   assert.ok(zedChoice);
   assert.ok(zedChoice.hint.includes("selected last time"));
+});
+
+test("picker leaves claude-desktop out for a URL and keeps it for stdio", () => {
+  const detected: AgentType[] = ["claude-desktop", "cursor"];
+  const all = getAgentTypes();
+  const routing = new Map<AgentType, "local" | "global">();
+
+  for (const transport of ["http", "sse"] as const) {
+    const available = filterAgentsByTransport(all, transport);
+    assert.ok(!available.includes("claude-desktop"));
+    const { choices, initialValues } = buildAgentSelectionChoices({
+      availableAgents: available,
+      detectedAgents: filterAgentsByTransport(detected, transport),
+      agentRouting: routing,
+    });
+    assert.ok(!choices.some((c) => c.value === "claude-desktop"));
+    assert.deepStrictEqual(initialValues, ["cursor"]);
+  }
+
+  const stdio = filterAgentsByTransport(all, "stdio");
+  assert.ok(stdio.includes("claude-desktop"));
+  assert.deepStrictEqual(filterAgentsByTransport(detected, "stdio"), detected);
 });
 
 // Cleanup and summary

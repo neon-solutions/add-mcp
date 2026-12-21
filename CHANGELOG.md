@@ -9,6 +9,7 @@
 - OpenCode `remove` no longer deletes a setting under `mcp.servers` that is not a server (for example `"note": "hello"`). `list` never showed it, and `remove` reported it as removed.
 - fix `upsertServer`, `installServer`, and `add-mcp sync` writing remote servers into Claude Desktop's `claude_desktop_config.json`, which only takes stdio servers. Installs to an agent that doesn't support the server's transport now fail without touching the file, and `sync` lists those targets as skipped.
 - `add-mcp <url> -y` skips agents that don't support the server's transport when it picks the agents itself, as `--all` does, instead of exiting 1. `-a claude-desktop` with a URL still fails.
+- the interactive agent picker no longer lists agents that don't support the server's transport, such as Claude Desktop for a URL, and prints a note when a detected agent is left out. Leaving Claude Desktop ticked made `add-mcp <url>` exit 1 without installing to the other agents.
 
 ## [2.8.0] - 2026-12-11
 
