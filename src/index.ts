@@ -17,6 +17,7 @@ import {
   getCommonInstallScopes,
   getProjectCapableAgents,
   buildAgentSelectionChoices,
+  filterAgentsByTransport,
   selectAgentsInteractive,
   type InstallScope,
 } from "./agents.js";
@@ -1981,6 +1982,9 @@ async function main(target: string | undefined, options: Options) {
   // Track which agents should use local vs global config
   // This starts with detection hints, then is overwritten with the final scope.
   let agentRouting: Map<AgentType, "local" | "global"> = new Map();
+  const requiredTransport: "stdio" | "sse" | "http" = isRemoteSource(parsed)
+    ? (resolvedTransport ?? "http")
+    : "stdio";
   // --all and -y pick agents for the user, so agents that can't take this
   // transport are skipped instead of failing the install.
   let skipUnsupportedAgents = Boolean(options.all);
@@ -2058,7 +2062,10 @@ async function main(target: string | undefined, options: Options) {
           );
         }
       } else {
-        const availableAgents = allAgentTypes;
+        const availableAgents = filterAgentsByTransport(
+          allAgentTypes,
+          requiredTransport,
+        );
 
         p.log.warn(
           options.global
@@ -2085,7 +2092,28 @@ async function main(target: string | undefined, options: Options) {
         .join(", ");
       p.log.info(`Installing to: ${agentNames}`);
     } else {
-      const availableAgents = allAgentTypes;
+      const availableAgents = filterAgentsByTransport(
+        allAgentTypes,
+        requiredTransport,
+      );
+      const leftOut = detectedAgents.filter(
+        (a) => !availableAgents.includes(a),
+      );
+      if (leftOut.length > 0) {
+        p.log.info(
+          `Not offering agents that don't support ${requiredTransport} transport: ${leftOut
+            .map((a) => agents[a].displayName)
+            .join(", ")}`,
+        );
+        for (const a of leftOut) {
+          const hint = agents[a].unsupportedTransportMessage;
+          if (hint) p.log.info(hint);
+        }
+      }
+      detectedAgents = filterAgentsByTransport(
+        detectedAgents,
+        requiredTransport,
+      );
       let lastSelected: string[] | undefined;
       try {
         lastSelected = await getLastSelectedAgents();
@@ -2119,10 +2147,6 @@ async function main(target: string | undefined, options: Options) {
   }
 
   // Validate transport compatibility with selected agents
-  const requiredTransport: "stdio" | "sse" | "http" = isRemoteSource(parsed)
-    ? (resolvedTransport ?? "http")
-    : "stdio";
-
   const unsupportedAgents = targetAgents.filter(
     (a) => !isTransportSupported(a, requiredTransport),
   );

@@ -1783,6 +1783,13 @@ export function unsupportedTransportError(
     : error;
 }
 
+export function filterAgentsByTransport(
+  agentTypes: AgentType[],
+  transport: "stdio" | "sse" | "http",
+): AgentType[] {
+  return agentTypes.filter((a) => isTransportSupported(a, transport));
+}
+
 export function buildAgentSelectionChoices(options: {
   availableAgents: AgentType[];
   detectedAgents: AgentType[];
