@@ -4,6 +4,7 @@ import assert from "node:assert";
 import {
   mkdtempSync,
   rmSync,
+  readdirSync,
   readFileSync,
   existsSync,
   mkdirSync,
@@ -3144,7 +3145,8 @@ test("E2E CLI: global installs detect Rovo CLI only from ~/.rovo", () => {
   const homeDir = createTempDir();
   // Keep Cursor detected so -g -y never falls back to installing for all agents.
   mkdirSync(join(homeDir, ".cursor"));
-  mkdirSync(join(homeDir, ".rovodev"));
+  const legacyDir = join(homeDir, ".rovodev");
+  mkdirSync(legacyDir);
   const path = join(homeDir, ".rovo", "mcp.json");
   const url = "https://mcp.example.com/mcp";
   const install = (name: string) => {
@@ -3154,6 +3156,7 @@ test("E2E CLI: global installs detect Rovo CLI only from ~/.rovo", () => {
       homeDir,
     );
     assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+    assert.deepStrictEqual(readdirSync(legacyDir), []);
   };
 
   install("before");
