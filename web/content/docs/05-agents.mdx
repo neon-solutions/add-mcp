@@ -5,7 +5,9 @@ description: Every coding agent add-mcp can install MCP servers to, with config 
 
 MCP servers can be installed to any of these agents. Project paths are relative to your working directory; agents without a project path are global-only. Global paths below show macOS defaults unless an override is noted; see the platform and environment notes below.
 
-Verified against add-mcp **2.8.0** on **2026-12-14**: [agent configuration source](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/agents.ts), [agent identifiers and aliases](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/types.ts), and [release changelog](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/CHANGELOG.md).
+The original 28 entries were verified against add-mcp **2.8.0** on **2026-12-14**: [agent configuration source](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/agents.ts), [agent identifiers and aliases](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/src/types.ts), and [release changelog](https://github.com/neon-solutions/add-mcp/blob/v2.8.0/CHANGELOG.md).
+
+[Rovo CLI](https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta) uses `~/.rovo/mcp.json` by default. If you set a custom `mcpConfigPath` in `~/.rovo/config.yml`, add-mcp still writes to the default path.
 
 | Agent                  | `--agent`            | Project path                                                                  | Global path                                                                                                     |
 | ---------------------- | -------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -34,6 +36,7 @@ Verified against add-mcp **2.8.0** on **2026-12-14**: [agent configuration sourc
 | OpenClaw               | `openclaw`           | —                                                                             | `~/.openclaw/openclaw.json` (or `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`)               |
 | OpenCode               | `opencode`           | `opencode.jsonc` (or existing `opencode.json` / `.opencode/` config)          | `~/.config/opencode/opencode.jsonc` (or existing `opencode.json`)                                               |
 | Pi                     | `pi`                 | `.pi/mcp.json`                                                                | `$PI_CODING_AGENT_DIR/mcp.json` (defaults to `~/.pi/agent/mcp.json`)                                            |
+| Rovo CLI               | `rovo`               | —                                                                             | `~/.rovo/mcp.json`                                                                                              |
 | VS Code                | `vscode`             | `.vscode/mcp.json`                                                            | `~/Library/Application Support/Code/User/mcp.json`                                                              |
 | Windsurf               | `windsurf`           | —                                                                             | `~/.codeium/windsurf/mcp_config.json`                                                                           |
 | Zed                    | `zed`                | `.zed/settings.json`                                                          | `~/Library/Application Support/Zed/settings.json`                                                               |

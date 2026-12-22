@@ -165,8 +165,12 @@ function resolveRt(h: RoundTripHistory) {
 
 type RtPlan = ReturnType<typeof resolveRt>;
 
+// Rovo gets all three transports below. Keep the existing agents' rotation
+// independent of where Rovo appears in the registry.
+const ROTATING_AGENTS = ALL_AGENT_TYPES.filter((agent) => agent !== "rovo");
+
 const RT_CONSTRUCTED: ReadonlyArray<ConstructedHistory<RoundTripHistory>> =
-  ALL_AGENT_TYPES.map((agentType, index) => {
+  ROTATING_AGENTS.map((agentType, index) => {
     const agent = agents[agentType];
     const transport =
       agent.supportedTransports[index % agent.supportedTransports.length] ??
@@ -198,6 +202,19 @@ const RT_CONSTRUCTED: ReadonlyArray<ConstructedHistory<RoundTripHistory>> =
     };
   });
 
+const ROVO_ROUND_TRIPS: ReadonlyArray<ConstructedHistory<RoundTripHistory>> = (
+  ["stdio", "http", "sse"] as const
+).map((transport) => ({
+  name: `rovo ${transport} with extras`,
+  enters: [
+    "agent rovo",
+    RT_STATES[transport],
+    RT_STATES.globalOnlyAgent,
+    RT_STATES.withExtra,
+  ],
+  build: (base) => ({ ...base, agentType: "rovo", transport, withExtra: true }),
+}));
+
 const TIMEOUT = 30_000;
 
 oracleProperty({
@@ -225,7 +242,7 @@ oracleProperty({
     bases: 1,
     states: ALL_RT_STATES,
     measured: [],
-    constructed: RT_CONSTRUCTED,
+    constructed: [...RT_CONSTRUCTED, ...ROVO_ROUND_TRIPS],
   },
   resolve: resolveRt,
   model: (plan) => ({
@@ -312,7 +329,17 @@ oracleProperty({
         const entry = (res[0]?.servers ?? []).find(
           (s) => s.serverName === serverName,
         );
-        return JSON.stringify(entry?.config ?? {}).includes(expectedValue);
+        // Agents use different names for their env and header maps. Check the
+        // original key and value so a partial match cannot hide a changed value.
+        const key = plan.transport === "stdio" ? "ORACLE_KEY" : "X-Oracle-Key";
+        return Object.values(entry?.config ?? {}).some(
+          (field) =>
+            field !== null &&
+            typeof field === "object" &&
+            Object.entries(field).some(
+              ([k, value]) => k === key && value === expectedValue,
+            ),
+        );
       };
 
       observe("lifecycle", {

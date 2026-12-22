@@ -3139,6 +3139,57 @@ test("E2E CLI: OpenClaw installs, lists, and removes in the OPENCLAW_PROFILE con
   });
 });
 
+test("E2E CLI: Rovo CLI manages servers in the user mcp.json only", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  const configPath = join(homeDir, ".rovo", "mcp.json");
+  mkdirSync(join(homeDir, ".rovo"));
+  const sibling = {
+    url: "https://example.org/mcp",
+    transport: "http",
+    enable_instructions: false,
+  };
+  writeFileSync(configPath, JSON.stringify({ mcpServers: { sibling } }));
+
+  const run = (args: string[]) => {
+    const result = runCli([...args, "-a", "rovo", "-y"], projectDir, homeDir);
+    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+  };
+  const read = () => JSON.parse(readFileSync(configPath, "utf-8")).mcpServers;
+
+  run(["mcp-server-postgres", "--name", "pg", "--env", "MODE=demo"]);
+  assert.deepStrictEqual(read().pg, {
+    command: "npx",
+    args: ["-y", "mcp-server-postgres"],
+    env: { MODE: "demo" },
+    transport: "stdio",
+  });
+  for (const transport of ["http", "sse"]) {
+    const url = "https://mcp.example.com/" + transport;
+    run([
+      url,
+      "--name",
+      "remote",
+      "--transport",
+      transport,
+      "--header",
+      "X-Team: one",
+      "--scopes",
+      "read",
+    ]);
+    assert.deepStrictEqual(read().remote, {
+      url,
+      transport,
+      headers: { "X-Team": "one" },
+    });
+  }
+  run(["remove", "remote", "-g"]);
+  run(["remove", "pg", "-g"]);
+  assert.deepStrictEqual(read(), { sibling });
+  assert.ok(!existsSync(join(projectDir, ".rovo")));
+  assert.ok(!existsSync(join(homeDir, ".rovodev")));
+});
+
 test("E2E CLI: Devin project install writes .devin/mcp_config.json", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();

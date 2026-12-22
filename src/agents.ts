@@ -687,6 +687,17 @@ function transformPiConfig(
   return local;
 }
 
+/** Rovo CLI writes an explicit transport for both local and remote servers. */
+function transformRovoConfig(
+  _serverName: string,
+  config: McpServerConfig,
+): unknown {
+  const entry = config.url
+    ? buildStandardRemote({ url: config.url, headers: config.headers })
+    : buildStandardLocal(config);
+  return { ...entry, transport: serverTransport(config) };
+}
+
 /**
  * Mastra Code infers transport from `command` vs `url` and skips an entry
  * that sets both. OAuth scopes live under `oauth.scopes`.
@@ -1640,6 +1651,20 @@ export const agents: Record<AgentType, AgentConfig> = {
     },
     resolveConfigPath: resolvePiConfigPath,
     transformConfig: transformPiConfig,
+  },
+
+  // https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta
+  rovo: {
+    name: "rovo",
+    displayName: "Rovo CLI",
+    configPath: join(home, ".rovo", "mcp.json"),
+    projectDetectPaths: [],
+    configKey: "mcpServers",
+    format: "json",
+    supportedTransports: ["stdio", "http", "sse"],
+    supportedFields: [],
+    detectGlobalInstall: async () => existsSync(join(home, ".rovo")),
+    transformConfig: transformRovoConfig,
   },
 
   vscode: {
