@@ -3185,12 +3185,13 @@ test("E2E CLI: Rovo CLI manages servers in the user mcp.json only", () => {
   const read = () => JSON.parse(readFileSync(configPath, "utf-8")).mcpServers;
 
   run(["mcp-server-postgres", "--name", "pg", "--env", "MODE=demo"]);
-  assert.deepStrictEqual(read().pg, {
+  const pg = {
     command: "npx",
     args: ["-y", "mcp-server-postgres"],
     env: { MODE: "demo" },
     transport: "stdio",
-  });
+  };
+  assert.deepStrictEqual(read(), { pg, sibling });
   for (const transport of ["http", "sse"]) {
     const url = "https://mcp.example.com/" + transport;
     run([
@@ -3204,13 +3205,11 @@ test("E2E CLI: Rovo CLI manages servers in the user mcp.json only", () => {
       "--scopes",
       "read",
     ]);
-    assert.deepStrictEqual(read().remote, {
-      url,
-      transport,
-      headers: { "X-Team": "one" },
-    });
+    const remote = { url, transport, headers: { "X-Team": "one" } };
+    assert.deepStrictEqual(read(), { pg, remote, sibling });
   }
   run(["remove", "remote", "-g"]);
+  assert.deepStrictEqual(read(), { pg, sibling });
   run(["remove", "pg", "-g"]);
   assert.deepStrictEqual(read(), { sibling });
   assert.ok(!existsSync(join(projectDir, ".rovo")));
