@@ -26,6 +26,7 @@ export type AgentType =
   | "openclaw"
   | "opencode"
   | "pi"
+  | "rovo"
   | "vscode"
   | "windsurf"
   | "zed";

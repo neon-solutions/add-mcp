@@ -4,6 +4,7 @@ import assert from "node:assert";
 import {
   mkdtempSync,
   rmSync,
+  readdirSync,
   readFileSync,
   existsSync,
   mkdirSync,
@@ -3137,6 +3138,85 @@ test("E2E CLI: OpenClaw installs, lists, and removes in the OPENCLAW_PROFILE con
     gateway: { mode: "local" },
     mcp: { servers: {} },
   });
+});
+
+test("E2E CLI: global installs detect Rovo CLI only from ~/.rovo", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  // Keep Cursor detected so -g -y never falls back to installing for all agents.
+  mkdirSync(join(homeDir, ".cursor"));
+  const legacyDir = join(homeDir, ".rovodev");
+  mkdirSync(legacyDir);
+  const path = join(homeDir, ".rovo", "mcp.json");
+  const url = "https://mcp.example.com/mcp";
+  const install = (name: string) => {
+    const result = runCli(
+      [url, "-g", "-y", "--name", name],
+      projectDir,
+      homeDir,
+    );
+    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+    assert.deepStrictEqual(readdirSync(legacyDir), []);
+  };
+
+  install("before");
+  assert.ok(existsSync(join(homeDir, ".cursor", "mcp.json")));
+  assert.ok(!existsSync(path));
+
+  mkdirSync(join(homeDir, ".rovo"));
+  install("after");
+  const { mcpServers } = JSON.parse(readFileSync(path, "utf-8"));
+  assert.deepStrictEqual(mcpServers, { after: { url, transport: "http" } });
+});
+
+test("E2E CLI: Rovo CLI manages servers in the user mcp.json only", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  const configPath = join(homeDir, ".rovo", "mcp.json");
+  mkdirSync(join(homeDir, ".rovo"));
+  const sibling = {
+    url: "https://example.org/mcp",
+    transport: "http",
+    enable_instructions: false,
+  };
+  writeFileSync(configPath, JSON.stringify({ mcpServers: { sibling } }));
+
+  const run = (args: string[]) => {
+    const result = runCli([...args, "-a", "rovo", "-y"], projectDir, homeDir);
+    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+  };
+  const read = () => JSON.parse(readFileSync(configPath, "utf-8")).mcpServers;
+
+  run(["mcp-server-postgres", "--name", "pg", "--env", "MODE=demo"]);
+  const pg = {
+    command: "npx",
+    args: ["-y", "mcp-server-postgres"],
+    env: { MODE: "demo" },
+    transport: "stdio",
+  };
+  assert.deepStrictEqual(read(), { pg, sibling });
+  for (const transport of ["http", "sse"]) {
+    const url = "https://mcp.example.com/" + transport;
+    run([
+      url,
+      "--name",
+      "remote",
+      "--transport",
+      transport,
+      "--header",
+      "X-Team: one",
+      "--scopes",
+      "read",
+    ]);
+    const remote = { url, transport, headers: { "X-Team": "one" } };
+    assert.deepStrictEqual(read(), { pg, remote, sibling });
+  }
+  run(["remove", "remote", "-g"]);
+  assert.deepStrictEqual(read(), { pg, sibling });
+  run(["remove", "pg", "-g"]);
+  assert.deepStrictEqual(read(), { sibling });
+  assert.ok(!existsSync(join(projectDir, ".rovo")));
+  assert.ok(!existsSync(join(homeDir, ".rovodev")));
 });
 
 test("E2E CLI: Devin project install writes .devin/mcp_config.json", () => {

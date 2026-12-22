@@ -2,7 +2,7 @@
 
 Add MCP servers to your favorite coding agents with a single command.
 
-Supports **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **VS Code**, **Grok Build** and [22 more](#supported-agents).
+Supports **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **VS Code**, **Grok Build** and [23 more](#supported-agents).
 
 Docs and registry: [add-mcp.com](https://add-mcp.com)
 
@@ -77,6 +77,7 @@ MCP servers can be installed to any of these agents:
 | OpenClaw               | `openclaw`           | -                                                                             | `~/.openclaw/openclaw.json` (or `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`)               |
 | OpenCode               | `opencode`           | `opencode.jsonc` (or existing `opencode.json` / `.opencode/` config)          | `~/.config/opencode/opencode.jsonc` (or existing `opencode.json`)                                               |
 | Pi                     | `pi`                 | `.pi/mcp.json`                                                                | `$PI_CODING_AGENT_DIR/mcp.json` (defaults to `~/.pi/agent/mcp.json`)                                            |
+| Rovo CLI               | `rovo`               | -                                                                             | `~/.rovo/mcp.json`                                                                                              |
 | VS Code                | `vscode`             | `.vscode/mcp.json`                                                            | `~/Library/Application Support/Code/User/mcp.json`                                                              |
 | Windsurf               | `windsurf`           | -                                                                             | `~/.codeium/windsurf/mcp_config.json`                                                                           |
 | Zed                    | `zed`                | `.zed/settings.json`                                                          | `~/Library/Application Support/Zed/settings.json`                                                               |
@@ -88,6 +89,8 @@ Amp keeps MCP servers under the `amp.mcpServers` key in `settings.json`, next to
 Devin CLI and Devin Local in Devin Desktop (formerly Windsurf) share the Devin files. By default, Devin also imports `~/.codeium/windsurf/mcp_config.json`, which the `windsurf` agent writes, and the Devin entry wins when both files name the same server. Devin's Next and Insiders channels import `~/.codeium/windsurf-next/mcp_config.json` and `~/.codeium/windsurf-insiders/mcp_config.json` instead, and `read_config_from.windsurf: false` turns the import off. A project install writes the committed `.devin/mcp_config.json`. Servers in the gitignored `.devin/mcp_config.local.json`, where `devin mcp add` writes by default, do not appear in `add-mcp list`.
 
 Mastra Code also reads project `.mcp.json` for Claude Code compatibility. add-mcp writes `.mastracode/mcp.json` so a mixed Claude + Mastra install does not share that file.
+
+[Rovo CLI](https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta) uses `~/.rovo/mcp.json` by default. If you set a custom `mcpConfigPath` in `~/.rovo/config.yml`, add-mcp still writes to the default path.
 
 Pi has no built-in MCP. add-mcp writes the Pi-owned files [`pi-mcp-adapter`](https://github.com/nicobailon/pi-mcp-adapter) reads (`pi install npm:pi-mcp-adapter`). A running Pi session picks the change up after `/reload`.
 

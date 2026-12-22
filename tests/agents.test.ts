@@ -60,9 +60,9 @@ function cleanup() {
 // Agent Configuration Tests
 // ============================================
 
-test("getAgentTypes returns all 28 agents", () => {
+test("getAgentTypes returns all 29 agents", () => {
   const types = getAgentTypes();
-  assert.strictEqual(types.length, 28);
+  assert.strictEqual(types.length, 29);
   assert.ok(types.includes("amp"));
   assert.ok(types.includes("antigravity"));
   assert.ok(types.includes("cline"));
@@ -88,6 +88,7 @@ test("getAgentTypes returns all 28 agents", () => {
   assert.ok(types.includes("openclaw"));
   assert.ok(types.includes("opencode"));
   assert.ok(types.includes("pi"));
+  assert.ok(types.includes("rovo"));
   assert.ok(types.includes("vscode"));
   assert.ok(types.includes("windsurf"));
   assert.ok(types.includes("zed"));
@@ -156,6 +157,7 @@ test("supportedFields reflects per-client capabilities", () => {
   assert.deepStrictEqual(agents.pi.supportedFields, ["timeout"]);
   // Clients with no extra field support declare an empty list.
   assert.deepStrictEqual(agents.vscode.supportedFields, []);
+  assert.deepStrictEqual(agents.rovo.supportedFields, []);
   assert.deepStrictEqual(agents.amp.supportedFields, []);
   assert.deepStrictEqual(agents["claude-desktop"].supportedFields, []);
   assert.deepStrictEqual(agents.fx.supportedFields, ["bearerTokenEnv"]);
@@ -196,6 +198,7 @@ test("supportsProjectConfig - returns false for global-only agents", () => {
   assert.strictEqual(supportsProjectConfig("fx"), false);
   assert.strictEqual(supportsProjectConfig("hermes"), false);
   assert.strictEqual(supportsProjectConfig("openclaw"), false);
+  assert.strictEqual(supportsProjectConfig("rovo"), false);
 });
 
 test("getProjectCapableAgents returns 19 agents", () => {
@@ -222,10 +225,11 @@ test("getProjectCapableAgents returns 19 agents", () => {
   assert.ok(projectAgents.includes("zed"));
 });
 
-test("getGlobalOnlyAgents returns 9 agents", () => {
+test("getGlobalOnlyAgents returns 10 agents", () => {
   const globalAgents = getGlobalOnlyAgents();
-  assert.strictEqual(globalAgents.length, 9);
+  assert.strictEqual(globalAgents.length, 10);
   assert.ok(globalAgents.includes("openclaw"));
+  assert.ok(globalAgents.includes("rovo"));
   assert.ok(globalAgents.includes("hermes"));
   assert.ok(globalAgents.includes("antigravity"));
   assert.ok(globalAgents.includes("cline"));
@@ -584,12 +588,14 @@ test("detectProjectAgents - does not detect global-only agents", () => {
   // global-only agents should never be detected via project detection
   mkdirSync(join(tempDir, ".cursor"));
   mkdirSync(join(tempDir, ".goose"));
+  mkdirSync(join(tempDir, ".rovo"));
 
   const detected = detectProjectAgents(tempDir);
   assert.ok(!detected.includes("cline"));
   assert.ok(!detected.includes("cline-cli"));
   assert.ok(!detected.includes("claude-desktop"));
   assert.ok(!detected.includes("goose"));
+  assert.ok(!detected.includes("rovo"));
   assert.ok(!detected.includes("windsurf"));
   assert.ok(!detected.includes("antigravity"));
   assert.ok(!detected.includes("fx"));
@@ -635,6 +641,7 @@ test("isTransportSupported - most agents support http", () => {
     "openclaw",
     "opencode",
     "pi",
+    "rovo",
     "vscode",
     "windsurf",
     "zed",
@@ -675,6 +682,7 @@ test("isTransportSupported - most agents support sse", () => {
     "openclaw",
     "opencode",
     "pi",
+    "rovo",
     "vscode",
     "windsurf",
     "zed",
