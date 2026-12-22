@@ -3139,6 +3139,33 @@ test("E2E CLI: OpenClaw installs, lists, and removes in the OPENCLAW_PROFILE con
   });
 });
 
+test("E2E CLI: global installs detect Rovo CLI only from ~/.rovo", () => {
+  const projectDir = createTempDir();
+  const homeDir = createTempDir();
+  // Keep Cursor detected so -g -y never falls back to installing for all agents.
+  mkdirSync(join(homeDir, ".cursor"));
+  mkdirSync(join(homeDir, ".rovodev"));
+  const path = join(homeDir, ".rovo", "mcp.json");
+  const url = "https://mcp.example.com/mcp";
+  const install = (name: string) => {
+    const result = runCli(
+      [url, "-g", "-y", "--name", name],
+      projectDir,
+      homeDir,
+    );
+    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+  };
+
+  install("before");
+  assert.ok(existsSync(join(homeDir, ".cursor", "mcp.json")));
+  assert.ok(!existsSync(path));
+
+  mkdirSync(join(homeDir, ".rovo"));
+  install("after");
+  const { mcpServers } = JSON.parse(readFileSync(path, "utf-8"));
+  assert.deepStrictEqual(mcpServers, { after: { url, transport: "http" } });
+});
+
 test("E2E CLI: Rovo CLI manages servers in the user mcp.json only", () => {
   const projectDir = createTempDir();
   const homeDir = createTempDir();
