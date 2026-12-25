@@ -417,5 +417,30 @@
         }
       ]
     }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.webstorio/mcp",
+      "title": "Webstorio",
+      "description": "Webstorio MCP server for AI agents to manage CMS content, forms, online store, App Data, and project context. Sign in with OAuth in the agent after install. Requires a Starter plan or higher.",
+      "repository": {
+        "url": "https://github.com/webstorio/webstorio-platform",
+        "source": "github"
+      },
+      "version": "1.0.0",
+      "websiteUrl": "https://docs.webstorio.com/developer/connect-mcp",
+      "icons": [
+        {
+          "src": "https://integrations.sh/logo/webstorio.com"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.webstorio.com"
+        }
+      ]
+    }
   }
 ]
