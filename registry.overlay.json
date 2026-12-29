@@ -417,5 +417,36 @@
         }
       ]
     }
+  },
+  {
+    "server": {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.github.primitivesystemsdev/worker-planner",
+      "title": "Background Worker Planner",
+      "description": "Choose where a background job runs and compare queue delays against a deadline.",
+      "version": "1.3.2",
+      "websiteUrl": "https://primitivesystemsdev.github.io/examples/",
+      "repository": {
+        "url": "https://github.com/primitivesystemsdev/examples",
+        "source": "github",
+        "subfolder": "examples/worker-planner"
+      },
+      "packages": [
+        {
+          "registryType": "npm",
+          "identifier": "@primitivesystemsdev/first-worker",
+          "version": "0.66.0",
+          "transport": {
+            "type": "stdio"
+          },
+          "packageArguments": [
+            {
+              "type": "positional",
+              "value": "--mcp"
+            }
+          ]
+        }
+      ]
+    }
   }
 ]
