@@ -33,6 +33,13 @@ export {
   type InstalledServer,
 } from "./reader.js";
 
+export {
+  auditInstalledServers,
+  type AuditConfigFinding,
+  type AuditInstalledOptions,
+  type AuditInstalledResult,
+} from "./audit.js";
+
 export type { AgentType, AgentConfig, McpServerConfig } from "./types.js";
 
 // AgentType plus any string; validated at runtime. The `string & {}` keeps

@@ -42,6 +42,7 @@ import {
   rewriteCopilotCliConfig,
   updateGitignoreWithPaths,
 } from "./installer.js";
+import { auditInstalledServers } from "./audit.js";
 import {
   listInstalledServers,
   findMatchingServers,
@@ -688,6 +689,31 @@ program
     };
     await runSyncCommand(options);
   });
+
+program
+  .command("audit")
+  .description(
+    "Scan installed MCP agent configs for hardcoded credentials, command injection, and supply-chain risks",
+  )
+  .option("-g, --global", "Audit global configs instead of project-level")
+  .option("-a, --agent <agent>", "Filter to specific agent(s)", collect, [])
+  .option("--json", "Emit machine-readable JSON audit output")
+  .action(
+    async (
+      rawOptions:
+        | (Options & { json?: boolean })
+        | { opts: () => Options & { json?: boolean } },
+    ) => {
+      const baseOpts: Options & { json?: boolean } =
+        "opts" in rawOptions ? rawOptions.opts() : rawOptions;
+      const options = {
+        ...extractOptions(rawOptions),
+        ...extractSubcommandOptionsFromArgv(),
+        json: Boolean(baseOpts.json || process.argv.includes("--json")),
+      };
+      await runAuditCommand(options);
+    },
+  );
 
 program.parse();
 
@@ -2391,4 +2417,66 @@ function shellQuote(value: string): string {
   return /^[A-Za-z0-9._@/-]+$/.test(value)
     ? value
     : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+async function runAuditCommand(
+  options: Options & { json?: boolean },
+): Promise<void> {
+  const explicitAgents = resolveAgentFlags(options.agent);
+  const res = await auditInstalledServers({
+    global: options.global,
+    agents: explicitAgents.length > 0 ? explicitAgents : undefined,
+  });
+
+  if (options.json) {
+    console.log(JSON.stringify(res, null, 2));
+    if (!res.passed) process.exitCode = 1;
+    return;
+  }
+
+  showLogo();
+  console.log();
+
+  if (res.scannedPaths.length === 0) {
+    p.log.info(
+      options.global
+        ? "No global MCP config files found to audit."
+        : "No project MCP config files found to audit. Use -g for global configs.",
+    );
+    return;
+  }
+
+  if (res.findings.length === 0) {
+    p.outro(
+      chalk.green(
+        `Security audit passed: 0 findings across ${res.scannedPaths.length} config file(s).`,
+      ),
+    );
+    return;
+  }
+
+  for (const f of res.findings) {
+    const tag =
+      f.severity === "error"
+        ? chalk.red(`[ERROR ${f.ruleId}]`)
+        : f.severity === "warning"
+          ? chalk.yellow(`[WARN ${f.ruleId}]`)
+          : chalk.dim(`[NOTE ${f.ruleId}]`);
+    p.log.warn(`${tag} ${f.configPath}:${f.span.startLine} — ${f.message}`);
+  }
+
+  if (!res.passed) {
+    process.exitCode = 1;
+    p.outro(
+      chalk.red(
+        `Security audit failed with ${res.findings.length} finding(s) across ${res.scannedPaths.length} config file(s).`,
+      ),
+    );
+  } else {
+    p.outro(
+      chalk.yellow(
+        `Security audit completed with ${res.findings.length} warning/note finding(s).`,
+      ),
+    );
+  }
 }
