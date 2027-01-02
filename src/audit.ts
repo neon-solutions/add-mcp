@@ -81,6 +81,7 @@ function extractYamlMcpServersJson(
   content: string,
 ): { json: string | null; parseError?: string } {
   const doc = parseDocument(content, {
+    merge: true,
     prettyErrors: false,
     logLevel: "error",
   });
@@ -90,7 +91,15 @@ function extractYamlMcpServersJson(
       parseError: doc.errors[0]?.code ?? "YAML_PARSE_ERROR",
     };
   }
-  const parsed = doc.toJSON();
+  let parsed: unknown;
+  try {
+    parsed = doc.toJSON();
+  } catch {
+    return {
+      json: null,
+      parseError: "YAML_CONVERSION_ERROR",
+    };
+  }
   if (!isPlainRecord(parsed)) {
     return { json: null };
   }
@@ -211,11 +220,17 @@ export async function auditInstalledServers(
       failOn,
     });
     const byVirtual = new Map(virtualFiles.map((v) => [v.virtualPath, v]));
+    // Track per-virtual-file occurrence index so repeated identical hazards inside one file
+    // remain distinct while raw YAML + synthesized JSON scans of the same file deduplicate cleanly.
+    const perVirtualOccurrence = new Map<string, number>();
     const seen = new Set<string>();
     for (const f of scanRes.findings) {
       const meta = byVirtual.get(f.file);
       const realPath = meta ? meta.realPath : f.file;
-      const dedupeKey = `${realPath}::${f.ruleId}::${f.message}`;
+      const virtualOccKey = `${f.file}::${f.ruleId}::${f.message}`;
+      const occIdx = perVirtualOccurrence.get(virtualOccKey) ?? 0;
+      perVirtualOccurrence.set(virtualOccKey, occIdx + 1);
+      const dedupeKey = `${realPath}::${f.ruleId}::${f.message}::#${occIdx}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
       findings.push({
