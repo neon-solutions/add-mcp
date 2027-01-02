@@ -41,14 +41,24 @@ const SEVERITY_RANK: Record<GuardSeverity, number> = {
   note: 1,
 };
 
-// Matches VS Code (`${input:api-key}`, `${env:MY_KEY}`, `${config:foo}`, `${command:bar}`)
-// and OpenCode (`{env:MY_KEY}`, `{file:~/.secret}`) runtime secret/variable placeholders so
-// client-native secret indirection is recognized as a dynamic env reference instead of a literal token.
-const CLIENT_VARIABLE_REF_RE =
-  /\$\{(?:input|env|config|command):[A-Za-z0-9_.:/-]+\}|\{(?:env|file):[^{}\r\n\s]+\}/g;
+// Client-scoped runtime secret/variable placeholder patterns (strict ASCII so invisible/bidi
+// Unicode characters are never masked from Trojan-Unicode detection).
+const VSCODE_VAR_REF_RE =
+  /\$\{(?:input|env|config|command):[A-Za-z0-9_.:/-]+\}/g;
+const OPENCODE_VAR_REF_RE = /\{(?:env|file):[A-Za-z0-9_.:/~-]+\}/g;
 
-function normalizeClientVariableRefs(text: string): string {
-  return text.replace(CLIENT_VARIABLE_REF_RE, "${CLIENT_SECRET_REF}");
+function normalizeClientVariableRefs(
+  text: string,
+  agentTypes: AgentType[],
+): string {
+  let out = text;
+  if (agentTypes.includes("vscode")) {
+    out = out.replace(VSCODE_VAR_REF_RE, "${CLIENT_SECRET_REF}");
+  }
+  if (agentTypes.includes("opencode")) {
+    out = out.replace(OPENCODE_VAR_REF_RE, "${CLIENT_SECRET_REF}");
+  }
+  return out;
 }
 
 function sanitizeParseErrorLocation(rawError: string): string {
@@ -81,16 +91,19 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function normalizeStringRecordRefs(
   rec: Record<string, unknown>,
+  agentTypes: AgentType[],
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(rec)) {
-    out[k] = typeof v === "string" ? normalizeClientVariableRefs(v) : v;
+    out[k] =
+      typeof v === "string" ? normalizeClientVariableRefs(v, agentTypes) : v;
   }
   return out;
 }
 
 function normalizeInstalledServerForScan(
   raw: Record<string, unknown>,
+  agentTypes: AgentType[],
 ): Record<string, unknown> {
   const normalized: Record<string, unknown> = {};
   const { command, args } = normalizeStoredCommand(raw);
@@ -102,24 +115,25 @@ function normalizeInstalledServerForScan(
   }
   const envCandidate = raw.env ?? raw.envs ?? raw.environment;
   if (isPlainRecord(envCandidate)) {
-    normalized.env = normalizeStringRecordRefs(envCandidate);
+    normalized.env = normalizeStringRecordRefs(envCandidate, agentTypes);
   }
   const urlCandidate = raw.url ?? raw.uri ?? raw.serverUrl;
   if (typeof urlCandidate === "string" && urlCandidate.length > 0) {
     normalized.url = urlCandidate;
   }
   if (isPlainRecord(raw.headers)) {
-    normalized.headers = normalizeStringRecordRefs(raw.headers);
+    normalized.headers = normalizeStringRecordRefs(raw.headers, agentTypes);
   }
   return normalized;
 }
 
 function synthesizeNormalizedMcpJson(
   servers: InstalledServer[],
+  agentTypes: AgentType[],
 ): string | null {
   const mcpServers: Record<string, Record<string, unknown>> = {};
   for (const srv of servers) {
-    const norm = normalizeInstalledServerForScan(srv.config);
+    const norm = normalizeInstalledServerForScan(srv.config, agentTypes);
     if (Object.keys(norm).length > 0) {
       mcpServers[srv.serverName] = norm;
     }
@@ -314,14 +328,14 @@ export async function auditInstalledServers(
     virtualFiles.push({ virtualPath, realPath, agentTypes });
     filesToScan.push({
       path: virtualPath,
-      content: normalizeClientVariableRefs(content),
+      content: normalizeClientVariableRefs(content, agentTypes),
     });
 
     // Synthesize a canonical `.mcp.json` view from the agent-specific reader's parsed servers
     // so non-standard layouts (OpenCode `mcp` command arrays + `environment`, Zed `context_servers`,
     // OpenClaw `mcp.servers`, Amp `amp.mcpServers`, Goose `extensions`, Hermes `mcp_servers`)
     // receive full command-hazard, secret, and package-pinning inspection.
-    const normalizedJson = synthesizeNormalizedMcpJson(rec.servers);
+    const normalizedJson = synthesizeNormalizedMcpJson(rec.servers, agentTypes);
     if (normalizedJson) {
       const jsonVirtualPath = `slot-${idx++}/.mcp.json`;
       virtualFiles.push({
