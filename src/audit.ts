@@ -24,7 +24,7 @@ export interface AuditInstalledOptions {
   checkOpsec?: boolean;
 }
 
-export interface AuditConfigFinding extends GuardFinding {
+export interface AuditConfigFinding extends Omit<GuardFinding, "snippet"> {
   configPath: string;
   agentTypes: AgentType[];
 }
@@ -41,15 +41,52 @@ const SEVERITY_RANK: Record<GuardSeverity, number> = {
   note: 1,
 };
 
+// Matches VS Code (`${input:api-key}`, `${env:MY_KEY}`, `${config:foo}`, `${command:bar}`)
+// and OpenCode (`{env:MY_KEY}`, `{file:~/.secret}`) runtime secret/variable placeholders so
+// client-native secret indirection is recognized as a dynamic env reference instead of a literal token.
+const CLIENT_VARIABLE_REF_RE =
+  /\$\{(?:input|env|config|command):[A-Za-z0-9_.:/-]+\}|\{(?:env|file):[^{}\r\n\s]+\}/g;
+
+function normalizeClientVariableRefs(text: string): string {
+  return text.replace(CLIENT_VARIABLE_REF_RE, "${CLIENT_SECRET_REF}");
+}
+
+function sanitizeParseErrorLocation(rawError: string): string {
+  const lineCol = /line\s+(\d+)(?:\s*,?\s*col(?:umn)?\s+(\d+))?/i.exec(
+    rawError,
+  );
+  if (lineCol) {
+    return lineCol[2]
+      ? ` (syntax error at line ${lineCol[1]}, column ${lineCol[2]})`
+      : ` (syntax error at line ${lineCol[1]})`;
+  }
+  const pos = /position\s+(\d+)/i.exec(rawError);
+  if (pos) {
+    return ` (syntax error at offset ${pos[1]})`;
+  }
+  return "";
+}
+
 function syntheticScanFilename(configPath: string): string {
   const base = basename(configPath).toLowerCase();
   if (base.endsWith(".toml")) return ".codex/config.toml";
-  if (base.endsWith(".yaml") || base.endsWith(".yml")) return ".claude/config.yaml";
+  if (base.endsWith(".yaml") || base.endsWith(".yml"))
+    return ".claude/config.yaml";
   return ".mcp.json";
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeStringRecordRefs(
+  rec: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rec)) {
+    out[k] = typeof v === "string" ? normalizeClientVariableRefs(v) : v;
+  }
+  return out;
 }
 
 function normalizeInstalledServerForScan(
@@ -65,19 +102,21 @@ function normalizeInstalledServerForScan(
   }
   const envCandidate = raw.env ?? raw.envs ?? raw.environment;
   if (isPlainRecord(envCandidate)) {
-    normalized.env = envCandidate;
+    normalized.env = normalizeStringRecordRefs(envCandidate);
   }
   const urlCandidate = raw.url ?? raw.uri ?? raw.serverUrl;
   if (typeof urlCandidate === "string" && urlCandidate.length > 0) {
     normalized.url = urlCandidate;
   }
   if (isPlainRecord(raw.headers)) {
-    normalized.headers = raw.headers;
+    normalized.headers = normalizeStringRecordRefs(raw.headers);
   }
   return normalized;
 }
 
-function synthesizeNormalizedMcpJson(servers: InstalledServer[]): string | null {
+function synthesizeNormalizedMcpJson(
+  servers: InstalledServer[],
+): string | null {
   const mcpServers: Record<string, Record<string, unknown>> = {};
   for (const srv of servers) {
     const norm = normalizeInstalledServerForScan(srv.config);
@@ -101,13 +140,18 @@ export async function auditInstalledServers(
   const failOn: GuardSeverity = options.failOn ?? "error";
   const isGlobal = options.global ?? false;
   const candidateAgents: AgentType[] =
-    options.agents ??
-    (isGlobal
-      ? await detectGlobalAgents()
-      : await detectProjectAgents(options.cwd));
+    options.agents && options.agents.length > 0
+      ? options.agents
+      : isGlobal
+        ? await detectGlobalAgents()
+        : await detectProjectAgents(options.cwd);
 
-  // Pre-check file sizes BEFORE listInstalledServers allocates/parses any oversized config file.
-  const oversizedPaths = new Map<string, Set<AgentType>>();
+  // Pre-check file sizes and readability BEFORE listInstalledServers allocates/parses any oversized config file.
+  const oversizedPaths = new Map<
+    string,
+    { size: number; agents: Set<AgentType> }
+  >();
+  const unreadablePrePaths = new Map<string, Set<AgentType>>();
   const safeAgents: AgentType[] = [];
   for (const agentType of candidateAgents) {
     const agent = agents[agentType];
@@ -123,12 +167,31 @@ export async function auditInstalledServers(
       continue;
     }
     if (cfgPath && existsSync(cfgPath)) {
-      const st = statSync(cfgPath);
-      if (st.size > MAX_SCAN_FILE_BYTES) {
-        let set = oversizedPaths.get(cfgPath);
+      try {
+        const st = statSync(cfgPath);
+        if (st.isDirectory()) {
+          let set = unreadablePrePaths.get(cfgPath);
+          if (!set) {
+            set = new Set<AgentType>();
+            unreadablePrePaths.set(cfgPath, set);
+          }
+          set.add(agentType);
+          continue;
+        }
+        if (st.size > MAX_SCAN_FILE_BYTES) {
+          let entry = oversizedPaths.get(cfgPath);
+          if (!entry) {
+            entry = { size: st.size, agents: new Set<AgentType>() };
+            oversizedPaths.set(cfgPath, entry);
+          }
+          entry.agents.add(agentType);
+          continue;
+        }
+      } catch {
+        let set = unreadablePrePaths.get(cfgPath);
         if (!set) {
           set = new Set<AgentType>();
-          oversizedPaths.set(cfgPath, set);
+          unreadablePrePaths.set(cfgPath, set);
         }
         set.add(agentType);
         continue;
@@ -140,19 +203,33 @@ export async function auditInstalledServers(
   const scannedPaths: string[] = [];
   const findings: AuditConfigFinding[] = [];
 
-  for (const [realPath, agentSet] of oversizedPaths.entries()) {
+  for (const [realPath, entry] of oversizedPaths.entries()) {
     scannedPaths.push(realPath);
-    const st = statSync(realPath);
     findings.push({
       ruleId: "ACG-SIZE",
       severity: "error",
       category: "execution",
       file: realPath,
       configPath: realPath,
+      agentTypes: Array.from(entry.agents),
+      span: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 },
+      message: `Config file (${entry.size} bytes) exceeds maximum scan size (${MAX_SCAN_FILE_BYTES} bytes) and could not be inspected.`,
+      fingerprint: `size:${realPath}`,
+    });
+  }
+
+  for (const [realPath, agentSet] of unreadablePrePaths.entries()) {
+    scannedPaths.push(realPath);
+    findings.push({
+      ruleId: "ACG-PARSE",
+      severity: "error",
+      category: "execution",
+      file: realPath,
+      configPath: realPath,
       agentTypes: Array.from(agentSet),
       span: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 },
-      message: `Config file (${st.size} bytes) exceeds maximum scan size (${MAX_SCAN_FILE_BYTES} bytes) and could not be inspected.`,
-      fingerprint: `size:${realPath}`,
+      message: "Config file could not be read and could not be inspected.",
+      fingerprint: `read:${realPath}`,
     });
   }
 
@@ -200,7 +277,10 @@ export async function auditInstalledServers(
     scannedPaths.push(realPath);
     const agentTypes = Array.from(rec.agents);
 
-    if (rec.errors.length > 0) {
+    let content: string | null = null;
+    try {
+      content = readFileSync(realPath, "utf8");
+    } catch {
       findings.push({
         ruleId: "ACG-PARSE",
         severity: "error",
@@ -209,15 +289,33 @@ export async function auditInstalledServers(
         configPath: realPath,
         agentTypes,
         span: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 },
-        message: `Config file could not be parsed (${rec.errors[0]}) and could not be fully inspected.`,
+        message: "Config file could not be read and could not be inspected.",
+        fingerprint: `read:${realPath}`,
+      });
+      continue;
+    }
+
+    if (rec.errors.length > 0) {
+      const locSuffix = sanitizeParseErrorLocation(rec.errors[0] ?? "");
+      findings.push({
+        ruleId: "ACG-PARSE",
+        severity: "error",
+        category: "execution",
+        file: realPath,
+        configPath: realPath,
+        agentTypes,
+        span: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 },
+        message: `Config file could not be parsed${locSuffix} and could not be fully inspected.`,
         fingerprint: `parse:${realPath}`,
       });
     }
 
-    const content = readFileSync(realPath, "utf8");
     const virtualPath = `slot-${idx++}/${syntheticScanFilename(realPath)}`;
     virtualFiles.push({ virtualPath, realPath, agentTypes });
-    filesToScan.push({ path: virtualPath, content });
+    filesToScan.push({
+      path: virtualPath,
+      content: normalizeClientVariableRefs(content),
+    });
 
     // Synthesize a canonical `.mcp.json` view from the agent-specific reader's parsed servers
     // so non-standard layouts (OpenCode `mcp` command arrays + `environment`, Zed `context_servers`,
@@ -252,8 +350,9 @@ export async function auditInstalledServers(
       const dedupeKey = `${realPath}::${f.ruleId}::${f.message}::#${occIdx}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
+      const { snippet: _omitSnippet, ...safeFinding } = f;
       findings.push({
-        ...f,
+        ...safeFinding,
         file: realPath,
         configPath: realPath,
         agentTypes: meta ? meta.agentTypes : [],

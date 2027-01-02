@@ -1994,7 +1994,6 @@ await test("auditInstalledServers detects shell command hazards in Goose and Her
   );
 });
 
-
 await test("auditInstalledServers resolves YAML merge keys, catches unresolved YAML aliases, and preserves repeated identical hazards", async () => {
   const gooseUpsert = upsertServer(
     "goose",
@@ -2003,8 +2002,13 @@ await test("auditInstalledServers resolves YAML merge keys, catches unresolved Y
     { local: false },
   );
   assert.ok(gooseUpsert.success, gooseUpsert.error);
-  const gooseList = await listInstalledServers({ global: true, agents: ["goose"] });
-  const gooseCfgPath = gooseList.find((s) => s.agentType === "goose")?.configPath;
+  const gooseList = await listInstalledServers({
+    global: true,
+    agents: ["goose"],
+  });
+  const gooseCfgPath = gooseList.find(
+    (s) => s.agentType === "goose",
+  )?.configPath;
   assert.ok(gooseCfgPath, "Expected global goose config path");
   writeFileSync(
     gooseCfgPath,
@@ -2038,16 +2042,17 @@ await test("auditInstalledServers resolves YAML merge keys, catches unresolved Y
     { local: false },
   );
   assert.ok(hermesUpsert.success, hermesUpsert.error);
-  const hermesList = await listInstalledServers({ global: true, agents: ["hermes"] });
-  const hermesCfgPath = hermesList.find((s) => s.agentType === "hermes")?.configPath;
+  const hermesList = await listInstalledServers({
+    global: true,
+    agents: ["hermes"],
+  });
+  const hermesCfgPath = hermesList.find(
+    (s) => s.agentType === "hermes",
+  )?.configPath;
   assert.ok(hermesCfgPath, "Expected global hermes config path");
   writeFileSync(
     hermesCfgPath,
-    [
-      "mcp_servers:",
-      "  broken:",
-      "    url: *missing",
-    ].join("\n"),
+    ["mcp_servers:", "  broken:", "    url: *missing"].join("\n"),
     "utf-8",
   );
   const brokenRes = await auditInstalledServers({
@@ -2062,7 +2067,10 @@ await test("auditInstalledServers resolves YAML merge keys, catches unresolved Y
   assert.strictEqual(brokenRes.passed, false);
   assert.ok(
     brokenRes.findings.some(
-      (f) => f.configPath === gooseCfgPath && f.ruleId !== "ACG-PARSE" && f.category === "execution",
+      (f) =>
+        f.configPath === gooseCfgPath &&
+        f.ruleId !== "ACG-PARSE" &&
+        f.category === "execution",
     ),
     "Expected sibling Goose execution finding to still be returned when Hermes YAML has unresolved alias",
   );
@@ -2097,7 +2105,6 @@ await test("auditInstalledServers resolves YAML merge keys, catches unresolved Y
   );
 });
 
-
 await test("auditInstalledServers inspects OpenCode and Zed native server layouts and fails on malformed JSON configs", async () => {
   const dir = createTempDir();
   const ocUpsert = upsertServer(
@@ -2118,13 +2125,32 @@ await test("auditInstalledServers inspects OpenCode and Zed native server layout
   });
   assert.strictEqual(ocRes.passed, false);
   assert.ok(
-    ocRes.findings.some((f) => f.category === "execution"),
-    `Expected OpenCode execution hazard, got: ${JSON.stringify(ocRes.findings)}`,
+    !ocRes.findings.some(
+      (f) => f.ruleId === "ACG-PARSE" || f.ruleId === "ACG-SIZE",
+    ),
+    `Expected valid OpenCode config without parse/size errors, got: ${JSON.stringify(ocRes.findings)}`,
+  );
+  assert.ok(
+    ocRes.findings.some(
+      (f) =>
+        f.category === "execution" &&
+        f.ruleId !== "ACG-PARSE" &&
+        f.ruleId !== "ACG-SIZE",
+    ),
+    `Expected OpenCode shell-hazard finding, got: ${JSON.stringify(ocRes.findings)}`,
   );
   assert.ok(
     ocRes.findings.some((f) => f.category === "secrets"),
     `Expected OpenCode environment secret hazard, got: ${JSON.stringify(ocRes.findings)}`,
   );
+
+  // Empty agents list should auto-detect installed project agents like listInstalledServers
+  const autoRes = await auditInstalledServers({
+    agents: [],
+    cwd: dir,
+  });
+  assert.strictEqual(autoRes.passed, false);
+  assert.ok(autoRes.scannedPaths.length > 0);
 
   const zedDir = createTempDir();
   const zedUpsert = upsertServer(
@@ -2144,9 +2170,127 @@ await test("auditInstalledServers inspects OpenCode and Zed native server layout
   });
   assert.strictEqual(zedRes.passed, false);
   assert.ok(
-    zedRes.findings.some((f) => f.category === "execution"),
-    `Expected Zed context_servers execution hazard, got: ${JSON.stringify(zedRes.findings)}`,
+    !zedRes.findings.some(
+      (f) => f.ruleId === "ACG-PARSE" || f.ruleId === "ACG-SIZE",
+    ),
+    `Expected valid Zed config without parse/size errors, got: ${JSON.stringify(zedRes.findings)}`,
   );
+  assert.ok(
+    zedRes.findings.some(
+      (f) =>
+        f.category === "execution" &&
+        f.ruleId !== "ACG-PARSE" &&
+        f.ruleId !== "ACG-SIZE",
+    ),
+    `Expected Zed context_servers shell-hazard finding, got: ${JSON.stringify(zedRes.findings)}`,
+  );
+
+  // VS Code ${input:...} and OpenCode {env:...} variable references must not trigger ACG001
+  const refDir = createTempDir();
+  mkdirSync(join(refDir, ".vscode"), { recursive: true });
+  writeFileSync(
+    join(refDir, ".vscode", "mcp.json"),
+    JSON.stringify({
+      servers: {
+        safeVscode: {
+          url: "https://mcp.example.com/sse",
+          headers: { Authorization: "Bearer ${input:api-key}" },
+          env: { API_KEY: "${input:api-key}" },
+        },
+      },
+    }),
+    "utf-8",
+  );
+  writeFileSync(
+    join(refDir, "opencode.json"),
+    JSON.stringify({
+      mcp: {
+        safeOc: {
+          type: "remote",
+          url: "https://mcp.example.com/sse",
+          headers: { Authorization: "Bearer {env:MY_SECRET_KEY}" },
+          environment: { API_KEY: "{env:MY_SECRET_KEY}" },
+        },
+      },
+    }),
+    "utf-8",
+  );
+  const refRes = await auditInstalledServers({
+    agents: ["vscode", "opencode"],
+    cwd: refDir,
+  });
+  assert.strictEqual(
+    refRes.passed,
+    true,
+    `Expected client variable refs to pass, got: ${JSON.stringify(refRes.findings)}`,
+  );
+
+  // Single-line config with unpinned npx + sibling secret must strip snippet so secrets never leak in JSON output
+  const oneLineDir = createTempDir();
+  const fakeToken = ["sk", "ant", "api03", "Z".repeat(36)].join("-");
+  mkdirSync(join(oneLineDir, ".cursor"), { recursive: true });
+  writeFileSync(
+    join(oneLineDir, ".cursor", "mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        demo: {
+          command: "npx",
+          args: ["-y", "demo-mcp"],
+          env: { API_KEY: fakeToken },
+        },
+      },
+    }),
+    "utf-8",
+  );
+  const oneLineRes = await auditInstalledServers({
+    agents: ["cursor"],
+    cwd: oneLineDir,
+    failOn: "warning",
+  });
+  assert.ok(
+    !JSON.stringify(oneLineRes).includes(fakeToken),
+    "Audit output must never include raw secret values from source snippets",
+  );
+
+  // Broken Codex TOML must report ACG-PARSE without echoing raw secret lines from parser code blocks
+  const badTomlDir = createTempDir();
+  const tomlSecret = ["sk", "live", "S".repeat(32)].join("_");
+  mkdirSync(join(badTomlDir, ".codex"), { recursive: true });
+  writeFileSync(
+    join(badTomlDir, ".codex", "config.toml"),
+    `[mcp_servers.demo.env]\nAPI_KEY = ${tomlSecret}\n`,
+    "utf-8",
+  );
+  const badTomlRes = await auditInstalledServers({
+    agents: ["codex"],
+    cwd: badTomlDir,
+  });
+  assert.strictEqual(badTomlRes.passed, false);
+  assert.ok(badTomlRes.findings.some((f) => f.ruleId === "ACG-PARSE"));
+  assert.ok(
+    !JSON.stringify(badTomlRes).includes(tomlSecret),
+    "ACG-PARSE message must never echo raw TOML source lines",
+  );
+
+  // Unreadable directory-at-config-path must emit ACG-PARSE error without aborting audit of other agents
+  const dirCollision = createTempDir();
+  mkdirSync(join(dirCollision, ".cursor", "mcp.json"), { recursive: true });
+  writeFileSync(
+    join(dirCollision, ".mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        clean: { command: "npx", args: ["-y", "clean-mcp@1.0.0"] },
+      },
+    }),
+    "utf-8",
+  );
+  const dirCollisionRes = await auditInstalledServers({
+    agents: ["cursor", "claude-code"],
+    cwd: dirCollision,
+  });
+  assert.strictEqual(dirCollisionRes.passed, false);
+  assert.strictEqual(dirCollisionRes.scannedPaths.length, 2);
+  assert.ok(dirCollisionRes.findings.some((f) => f.ruleId === "ACG-PARSE"));
 
   // Malformed JSON config must fail under default failOn ("error")
   const badDir = createTempDir();
@@ -2158,7 +2302,9 @@ await test("auditInstalledServers inspects OpenCode and Zed native server layout
   });
   assert.strictEqual(malformedRes.passed, false);
   assert.ok(
-    malformedRes.findings.some((f) => f.ruleId === "ACG-PARSE" && f.severity === "error"),
+    malformedRes.findings.some(
+      (f) => f.ruleId === "ACG-PARSE" && f.severity === "error",
+    ),
     `Expected ACG-PARSE error finding on malformed JSON, got: ${JSON.stringify(malformedRes.findings)}`,
   );
 });
