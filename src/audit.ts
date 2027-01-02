@@ -1,6 +1,5 @@
 import { existsSync, readFileSync, statSync } from "fs";
 import { basename } from "path";
-import { parseDocument } from "yaml";
 import {
   MAX_SCAN_FILE_BYTES,
   scanAgentConfigFiles,
@@ -9,7 +8,13 @@ import {
   type VirtualFile,
 } from "agent-config-guard";
 import type { AgentType } from "./types.js";
-import { listInstalledServers } from "./reader.js";
+import { agents, detectGlobalAgents, detectProjectAgents } from "./agents.js";
+import { getConfigPath } from "./installer.js";
+import {
+  listInstalledServers,
+  normalizeStoredCommand,
+  type InstalledServer,
+} from "./reader.js";
 
 export interface AuditInstalledOptions {
   global?: boolean;
@@ -36,15 +41,10 @@ const SEVERITY_RANK: Record<GuardSeverity, number> = {
   note: 1,
 };
 
-function isYamlPath(configPath: string): boolean {
-  const base = basename(configPath).toLowerCase();
-  return base.endsWith(".yaml") || base.endsWith(".yml");
-}
-
 function syntheticScanFilename(configPath: string): string {
   const base = basename(configPath).toLowerCase();
   if (base.endsWith(".toml")) return ".codex/config.toml";
-  if (isYamlPath(configPath)) return ".claude/config.yaml";
+  if (base.endsWith(".yaml") || base.endsWith(".yml")) return ".claude/config.yaml";
   return ".mcp.json";
 }
 
@@ -52,24 +52,24 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function normalizeServerEntry(
+function normalizeInstalledServerForScan(
   raw: Record<string, unknown>,
 ): Record<string, unknown> {
   const normalized: Record<string, unknown> = {};
-  const cmd = raw.command ?? raw.cmd;
-  if (typeof cmd === "string" || Array.isArray(cmd)) {
-    normalized.command = cmd;
+  const { command, args } = normalizeStoredCommand(raw);
+  if (typeof command === "string" && command.length > 0) {
+    normalized.command = command;
   }
-  if (Array.isArray(raw.args)) {
-    normalized.args = raw.args;
+  if (args.length > 0) {
+    normalized.args = args;
   }
-  const env = raw.env ?? raw.envs;
-  if (isPlainRecord(env)) {
-    normalized.env = env;
+  const envCandidate = raw.env ?? raw.envs ?? raw.environment;
+  if (isPlainRecord(envCandidate)) {
+    normalized.env = envCandidate;
   }
-  const url = raw.url ?? raw.uri;
-  if (typeof url === "string") {
-    normalized.url = url;
+  const urlCandidate = raw.url ?? raw.uri ?? raw.serverUrl;
+  if (typeof urlCandidate === "string" && urlCandidate.length > 0) {
+    normalized.url = urlCandidate;
   }
   if (isPlainRecord(raw.headers)) {
     normalized.headers = raw.headers;
@@ -77,56 +77,18 @@ function normalizeServerEntry(
   return normalized;
 }
 
-function extractYamlMcpServersJson(
-  content: string,
-): { json: string | null; parseError?: string } {
-  const doc = parseDocument(content, {
-    merge: true,
-    prettyErrors: false,
-    logLevel: "error",
-  });
-  if (doc.errors.length > 0) {
-    return {
-      json: null,
-      parseError: doc.errors[0]?.code ?? "YAML_PARSE_ERROR",
-    };
-  }
-  let parsed: unknown;
-  try {
-    parsed = doc.toJSON();
-  } catch {
-    return {
-      json: null,
-      parseError: "YAML_CONVERSION_ERROR",
-    };
-  }
-  if (!isPlainRecord(parsed)) {
-    return { json: null };
-  }
-
+function synthesizeNormalizedMcpJson(servers: InstalledServer[]): string | null {
   const mcpServers: Record<string, Record<string, unknown>> = {};
-  // Support Goose (`extensions`), Hermes (`mcp_servers`), and standard (`mcpServers` / `servers`) YAML layouts.
-  const sections = [
-    parsed.extensions,
-    parsed.mcp_servers,
-    parsed.mcpServers,
-    parsed.servers,
-  ];
-  for (const section of sections) {
-    if (!isPlainRecord(section)) continue;
-    for (const [name, entry] of Object.entries(section)) {
-      if (!isPlainRecord(entry)) continue;
-      const normalized = normalizeServerEntry(entry);
-      if (Object.keys(normalized).length > 0) {
-        mcpServers[name] = normalized;
-      }
+  for (const srv of servers) {
+    const norm = normalizeInstalledServerForScan(srv.config);
+    if (Object.keys(norm).length > 0) {
+      mcpServers[srv.serverName] = norm;
     }
   }
-
   if (Object.keys(mcpServers).length === 0) {
-    return { json: null };
+    return null;
   }
-  return { json: JSON.stringify({ mcpServers }, null, 2) };
+  return JSON.stringify({ mcpServers }, null, 2);
 }
 
 /**
@@ -137,25 +99,95 @@ export async function auditInstalledServers(
   options: AuditInstalledOptions = {},
 ): Promise<AuditInstalledResult> {
   const failOn: GuardSeverity = options.failOn ?? "error";
-  const agentServersList = await listInstalledServers({
-    global: options.global,
-    agents: options.agents,
-    cwd: options.cwd,
-  });
+  const isGlobal = options.global ?? false;
+  const candidateAgents: AgentType[] =
+    options.agents ??
+    (isGlobal
+      ? await detectGlobalAgents()
+      : await detectProjectAgents(options.cwd));
 
-  const pathAgents = new Map<string, Set<AgentType>>();
-  for (const entry of agentServersList) {
-    if (!entry.configPath || !existsSync(entry.configPath)) continue;
-    let set = pathAgents.get(entry.configPath);
-    if (!set) {
-      set = new Set<AgentType>();
-      pathAgents.set(entry.configPath, set);
+  // Pre-check file sizes BEFORE listInstalledServers allocates/parses any oversized config file.
+  const oversizedPaths = new Map<string, Set<AgentType>>();
+  const safeAgents: AgentType[] = [];
+  for (const agentType of candidateAgents) {
+    const agent = agents[agentType];
+    if (!agent) continue;
+    let cfgPath = "";
+    try {
+      cfgPath = getConfigPath(agent, {
+        local: !isGlobal,
+        cwd: options.cwd,
+      });
+    } catch {
+      safeAgents.push(agentType);
+      continue;
     }
-    set.add(entry.agentType);
+    if (cfgPath && existsSync(cfgPath)) {
+      const st = statSync(cfgPath);
+      if (st.size > MAX_SCAN_FILE_BYTES) {
+        let set = oversizedPaths.get(cfgPath);
+        if (!set) {
+          set = new Set<AgentType>();
+          oversizedPaths.set(cfgPath, set);
+        }
+        set.add(agentType);
+        continue;
+      }
+    }
+    safeAgents.push(agentType);
   }
 
   const scannedPaths: string[] = [];
   const findings: AuditConfigFinding[] = [];
+
+  for (const [realPath, agentSet] of oversizedPaths.entries()) {
+    scannedPaths.push(realPath);
+    const st = statSync(realPath);
+    findings.push({
+      ruleId: "ACG-SIZE",
+      severity: "error",
+      category: "execution",
+      file: realPath,
+      configPath: realPath,
+      agentTypes: Array.from(agentSet),
+      span: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 },
+      message: `Config file (${st.size} bytes) exceeds maximum scan size (${MAX_SCAN_FILE_BYTES} bytes) and could not be inspected.`,
+      fingerprint: `size:${realPath}`,
+    });
+  }
+
+  const agentServersList =
+    safeAgents.length > 0
+      ? await listInstalledServers({
+          global: options.global,
+          agents: safeAgents,
+          cwd: options.cwd,
+        })
+      : [];
+
+  const pathMeta = new Map<
+    string,
+    {
+      agents: Set<AgentType>;
+      servers: InstalledServer[];
+      errors: string[];
+    }
+  >();
+
+  for (const entry of agentServersList) {
+    if (!entry.configPath || !existsSync(entry.configPath)) continue;
+    let rec = pathMeta.get(entry.configPath);
+    if (!rec) {
+      rec = { agents: new Set<AgentType>(), servers: [], errors: [] };
+      pathMeta.set(entry.configPath, rec);
+    }
+    rec.agents.add(entry.agentType);
+    rec.servers.push(...entry.servers);
+    if (entry.error) {
+      rec.errors.push(entry.error);
+    }
+  }
+
   const virtualFiles: Array<{
     virtualPath: string;
     realPath: string;
@@ -164,23 +196,22 @@ export async function auditInstalledServers(
   const filesToScan: VirtualFile[] = [];
 
   let idx = 0;
-  for (const [realPath, agentSet] of pathAgents.entries()) {
+  for (const [realPath, rec] of pathMeta.entries()) {
     scannedPaths.push(realPath);
-    const agentTypes = Array.from(agentSet);
-    const st = statSync(realPath);
-    if (st.size > MAX_SCAN_FILE_BYTES) {
+    const agentTypes = Array.from(rec.agents);
+
+    if (rec.errors.length > 0) {
       findings.push({
-        ruleId: "ACG-SIZE",
-        severity: "warning",
+        ruleId: "ACG-PARSE",
+        severity: "error",
         category: "execution",
         file: realPath,
         configPath: realPath,
         agentTypes,
         span: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 },
-        message: `Config file (${st.size} bytes) exceeds maximum scan size (${MAX_SCAN_FILE_BYTES} bytes) and was not inspected.`,
-        fingerprint: `size:${realPath}`,
+        message: `Config file could not be parsed (${rec.errors[0]}) and could not be fully inspected.`,
+        fingerprint: `parse:${realPath}`,
       });
-      continue;
     }
 
     const content = readFileSync(realPath, "utf8");
@@ -188,29 +219,19 @@ export async function auditInstalledServers(
     virtualFiles.push({ virtualPath, realPath, agentTypes });
     filesToScan.push({ path: virtualPath, content });
 
-    if (isYamlPath(realPath)) {
-      const extracted = extractYamlMcpServersJson(content);
-      if (extracted.parseError) {
-        findings.push({
-          ruleId: "ACG-PARSE",
-          severity: "warning",
-          category: "execution",
-          file: realPath,
-          configPath: realPath,
-          agentTypes,
-          span: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 },
-          message: `YAML config could not be parsed (${extracted.parseError}) for MCP command inspection.`,
-          fingerprint: `yaml-parse:${realPath}`,
-        });
-      } else if (extracted.json) {
-        const jsonVirtualPath = `slot-${idx++}/.mcp.json`;
-        virtualFiles.push({
-          virtualPath: jsonVirtualPath,
-          realPath,
-          agentTypes,
-        });
-        filesToScan.push({ path: jsonVirtualPath, content: extracted.json });
-      }
+    // Synthesize a canonical `.mcp.json` view from the agent-specific reader's parsed servers
+    // so non-standard layouts (OpenCode `mcp` command arrays + `environment`, Zed `context_servers`,
+    // OpenClaw `mcp.servers`, Amp `amp.mcpServers`, Goose `extensions`, Hermes `mcp_servers`)
+    // receive full command-hazard, secret, and package-pinning inspection.
+    const normalizedJson = synthesizeNormalizedMcpJson(rec.servers);
+    if (normalizedJson) {
+      const jsonVirtualPath = `slot-${idx++}/.mcp.json`;
+      virtualFiles.push({
+        virtualPath: jsonVirtualPath,
+        realPath,
+        agentTypes,
+      });
+      filesToScan.push({ path: jsonVirtualPath, content: normalizedJson });
     }
   }
 
@@ -220,8 +241,6 @@ export async function auditInstalledServers(
       failOn,
     });
     const byVirtual = new Map(virtualFiles.map((v) => [v.virtualPath, v]));
-    // Track per-virtual-file occurrence index so repeated identical hazards inside one file
-    // remain distinct while raw YAML + synthesized JSON scans of the same file deduplicate cleanly.
     const perVirtualOccurrence = new Map<string, number>();
     const seen = new Set<string>();
     for (const f of scanRes.findings) {
